@@ -27,7 +27,7 @@ function softDot() {
   return new CanvasTexture(c)
 }
 
-export function Sparkles({ sim, quality, reduceMotion }) {
+export function Sparkles({ sim, quality, reduceMotion, trailColor = null }) {
   const { points, geo, mat, st } = useMemo(() => {
     const geo = new BufferGeometry()
     geo.setAttribute('position', new BufferAttribute(new Float32Array(N * 3).fill(0).map((_, i) => (i % 3 === 1 ? -100 : 0)), 3))
@@ -40,6 +40,8 @@ export function Sparkles({ sim, quality, reduceMotion }) {
   useEffect(() => () => { geo.dispose(); mat.map?.dispose(); mat.dispose() }, [geo, mat])
 
   /** Add one particle (ring buffer: the oldest is reused when the pool is full). */
+  const trailTint = useMemo(() => new Color(), [])
+  useEffect(() => { if (trailColor) trailTint.set(trailColor) }, [trailColor, trailTint])
   const emit = (x, y, z, vx, vy, vz, life, color, grav = 0) => {
     const i = st.head; st.head = (st.head + 1) % N
     const p = geo.attributes.position.array
@@ -96,6 +98,7 @@ export function Sparkles({ sim, quality, reduceMotion }) {
         const k = ph === 'warn' ? 0.3 * (s.wind.t / HAZARD.wind.warn) : 0.4 + 0.6 * Math.min(1, Math.abs(s.windForce) / HAZARD.wind.force)
         for (let n = 0, want = 60 * k * rate * dt; n < 3 && Math.random() < want / (n + 1); n++) emit(s.x - s.wind.dir * 8 + rand(-1.5, 1.5), rand(0.3, 2.8), rand(-12, 1), s.wind.dir * rand(13, 19), rand(-0.2, 0.3), 0, 0.55, WIND_FLECK)
       }
+      if (trailColor && rate && !reduceMotion?.current && s.grounded && Math.random() < dt * 22 * rate) emit(s.x + rand(-0.12, 0.12), 0.06 + rand(0, 0.08), rand(0.1, 0.4), rand(-0.25, 0.25), rand(0.15, 0.5), rand(0.5, 1.5), rand(0.45, 0.8), trailTint) // the Locker's boot trail: little motes off her heels
       if (a.rushTimeRemaining > 0) for (let k = 0; k < (rate ? 3 : 2); k++) emit(s.x + rand(-0.3, 0.3), s.y + rand(0.05, 0.6), rand(0.1, 0.5), rand(-0.3, 0.3), rand(0, 0.5), rand(1, 3), rand(0.35, 0.6), Math.random() < 0.5 ? col(POWER_COLORS.rush) : col(POWER_ACCENT.rush)) // the frost trail
       if (a.magnetTimeRemaining > 0 && Math.random() < dt * 14 * Math.max(rate, 0.5)) { const ang = Math.random() * Math.PI * 2; emit(s.x + Math.cos(ang) * 1.5, s.y + 0.15, Math.sin(ang) * 1.5, -Math.cos(ang) * 2.6, 0.5, -Math.sin(ang) * 2.6, 0.5, col(POWER_ACCENT.magnet)) } // gold motes drawn in
     }

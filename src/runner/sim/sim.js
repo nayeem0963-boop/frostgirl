@@ -89,6 +89,7 @@ export function createSim(seed = 1, world = themeFor('01')) {
     scoreMultiplier: 1, // 2 while the Aurora Multiplier runs
     orbPoints: 0, // orbs collected this run x the multiplier at the time (the HUD counter); orbCount stays the plain count that the stars use
     powerCount: 0, // power-up orbs picked up this run
+    stats: freshStats(), // mission counters (missions.js): plain tallies of this run, they never feed back into anything
     invulnTime: 0, // seconds of invulnerability left (after a shield breaks and after Glacial Rush ends)
     boost: 1, // scroll-speed factor: eases up to POWER.rush.speed during Glacial Rush
     shieldBreakT: -1, // seconds since the shield broke (-1 = not recently): the camera shakes briefly
@@ -129,7 +130,7 @@ export function startRun(sim, seed = sim.seed + 1, { auto = false, difficulty = 
   for (const p of sim.powerOrbs) { p.active = false; p.taken = false }
   sim.powerGen = { rand: mulberry32((seed ^ POWER.seedSalt) >>> 0), nextAt: POWER.first, last: null, n: 1 }
   sim.powerGen.nextAt = POWER.first + sim.powerGen.rand() * 80 // the first one is somewhere between 150 and 230 m
-  sim.activePowerUps = freshPower(); sim.scoreMultiplier = 1; sim.orbPoints = 0; sim.powerCount = 0; sim.invulnTime = 0; sim.boost = 1; sim.shieldBreakT = -1; sim.fx.length = 0
+  sim.activePowerUps = freshPower(); sim.scoreMultiplier = 1; sim.orbPoints = 0; sim.powerCount = 0; sim.stats = freshStats(); sim.invulnTime = 0; sim.boost = 1; sim.shieldBreakT = -1; sim.fx.length = 0
   sim.hz = { rand: mulberry32((seed ^ HAZARD.seedSalt) >>> 0), windRand: mulberry32((seed ^ HAZARD.seedSalt ^ 0x51ed270b) >>> 0) }
   sim.wind = freshWind(sim.hz.windRand); sim.windForce = 0; sim.windOffset = 0; sim.drift = 0; sim.lateral = 0; sim.steerDir = 0; sim.steerT = 0
   sim.wx = { rand: mulberry32((seed ^ WEATHER.seedSalt) >>> 0) }
@@ -406,6 +407,9 @@ function stepPlayer(sim, dt) {
   sim.anim = !sim.grounded ? 'air' : sim.duck > 0 ? 'duck' : sim.landT > 0 ? 'land' : 'run'
 }
 
+/** Per-run tallies for the missions (missions.js): counted inside the fixed step, so a bot run always produces the same numbers. */
+export const freshStats = () => ({ rushSmashes: 0, shieldBlocks: 0, nearMisses: 0 })
+
 const ob2 = {}
 /** Orbs are swept in z like obstacles; the body box (standing or ducked, in the air or not) must touch the orb's box. */
 function collectOrbs(sim, move) {
@@ -552,12 +556,12 @@ function stepOnce(sim, dt) {
       if (o.ghost || o.bridged) continue
       const a = sim.activePowerUps
       if (a.rushTimeRemaining > 0 && o.kind !== 'hole') { // Glacial Rush smashes through: the obstacle is destroyed, the run goes on (a hole is simply glided over)
-        fx(sim, 'smash', o.x, 0.9, ahead, o.variant ?? o.kind); emit(sim, 'smash'); o.active = false; continue
+        fx(sim, 'smash', o.x, 0.9, ahead, o.variant ?? o.kind); emit(sim, 'smash'); sim.stats.rushSmashes++; o.active = false; continue
       }
       if (a.rushTimeRemaining > 0 || sim.invulnTime > 0) { o.passed = true; o.ghost = true; continue } // invulnerable: it touches nothing and counts as neither passed nor a near miss
       if (a.shieldActive) { // the shield takes the hit: it shatters, then half a second of invulnerability
         a.shieldActive = false; sim.invulnTime = POWER.shield.grace; sim.shieldBreakT = 0; o.passed = true; o.ghost = true
-        emit(sim, 'shieldBreak'); fx(sim, 'shield', sim.x, sim.y + 0.9, 0, 'shield')
+        emit(sim, 'shieldBreak'); sim.stats.shieldBlocks++; fx(sim, 'shield', sim.x, sim.y + 0.9, 0, 'shield')
         continue
       }
       sim.phase = 'gameover'; sim.anim = 'hurt'; sim.hit = { id: o.id, kind: o.kind, variant: o.variant, x: o.x, dist: o.dist }
@@ -568,7 +572,7 @@ function stepOnce(sim, dt) {
     if (!o.passed && ahead <= 0) { // the obstacle is level with her and did not touch her: how close was it?
       o.passed = true
       const close = clearance(sim, o, ducked) < NEAR_MISS
-      if (close) emit(sim, 'nearMiss')
+      if (close) { emit(sim, 'nearMiss'); sim.stats.nearMisses++ }
       // per-run tallies for the world challenges (challenges.js): counted at the moment an obstacle is level with her and has not hit her
       sim.tally.passed[o.kind] = (sim.tally.passed[o.kind] ?? 0) + 1
       if (close) { sim.tally.close[o.kind] = (sim.tally.close[o.kind] ?? 0) + 1; if (sim.mist > 0.9) sim.tally.closeInMist++; if (sim.dist - sim.tally.lastGust < 30) sim.tally.closeAfterGust++ }

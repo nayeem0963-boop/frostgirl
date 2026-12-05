@@ -3,7 +3,7 @@
 // Lives in a `noBend` group (it follows Aisha, who is not bent onto the spiral). Everything exists once and is only toggled visible.
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, EdgesGeometry, IcosahedronGeometry, LineBasicMaterial, LineSegments, MeshBasicMaterial, PlaneGeometry, TorusGeometry } from 'three'
+import { BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, EdgesGeometry, IcosahedronGeometry, LineBasicMaterial, LineSegments, MeshBasicMaterial, PlaneGeometry, TorusGeometry } from 'three'
 import { POWER, POWER_COLORS } from '../power.js'
 
 const LINES = 26
@@ -16,7 +16,7 @@ function fadeStrip() { // white at the runner, clear at the far end: the glide t
   return new CanvasTexture(c)
 }
 
-export function PowerAuras({ sim, quality, reduceMotion }) {
+export function PowerAuras({ sim, quality, reduceMotion, shieldColor = '#7fd6ff' }) {
   const ring = useRef(), wave = useRef(), bubble = useRef(), trail = useRef()
   const shieldBorn = useRef(-1)
   const parts = useMemo(() => {
@@ -41,6 +41,7 @@ export function PowerAuras({ sim, quality, reduceMotion }) {
   const lineObj = useMemo(() => { const l = new LineSegments(parts.lineGeo, parts.lineMat); l.frustumCulled = false; l.visible = false; return l }, [parts])
   const edgesObj = useMemo(() => new LineSegments(parts.edgesGeo, parts.edgesMat), [parts])
   const high = quality === 'high'
+  useEffect(() => { parts.bubbleMat.color.set(shieldColor); parts.edgesMat.color.set(shieldColor).lerp(new Color('#ffffff'), 0.3) }, [parts, shieldColor]) // the Locker's shield style: colour only
 
   useFrame(({ clock }, rawDt) => {
     const s = sim.current

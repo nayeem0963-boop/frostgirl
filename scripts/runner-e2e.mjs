@@ -1222,7 +1222,7 @@ if (want('outfit')) {
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
     check('a fresh save offers only Frost and names the next outfit and what it needs', /^Outfit\s+Frost/.test(await page.getByTestId('outfit').innerText()) && /6★/.test(await page.getByTestId('outfit').getAttribute('title')), await page.getByTestId('outfit').getAttribute('title'))
     await page.getByTestId('outfit').click(); await sleep(150)
-    check('the picker lists all five; only Frost is open and worn, the rest are locked with their needs', (await page.locator('[data-screen="outfits"] .runner-outfit').count()) === 5 && await page.getByTestId('outfit-frost').isEnabled() && await page.getByTestId('outfit-ember').isDisabled() && /6★/.test(await page.getByTestId('outfit-ember').innerText()) && /Wearing/.test(await page.getByTestId('outfit-frost').innerText()))
+    check('the picker lists all seven; only Frost is open and worn, the rest are locked with their needs (two are bought in the Locker)', (await page.locator('[data-screen="outfits"] .runner-outfit').count()) === 7 && await page.getByTestId('outfit-frost').isEnabled() && await page.getByTestId('outfit-ember').isDisabled() && /6★/.test(await page.getByTestId('outfit-ember').innerText()) && /Wearing/.test(await page.getByTestId('outfit-frost').innerText()))
     await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
     await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
     check('the original look patches no material (renders exactly as before)', (await patched(page)).length === 0)
@@ -1433,6 +1433,45 @@ if (want('weather')) {
   check('Reduce motion: a squall is calmer (fewer flakes than a normal squall), the light stops short of full twilight, the aurora holds still', rm.flakes < sq.flakes && rm.light > tw.light && rmAur === 0, JSON.stringify([rm.flakes, sq.flakes, rm.light, tw.light, rmAur]))
   check('no page errors (weather, reduced motion)', e2.length === 0, e2.slice(0, 2).join(' | '))
   await ctx2.close()
+}
+
+if (want('locker')) {
+  const ctx = await browser.newContext({ viewport: { width: 420, height: 800 }, deviceScaleFactor: 1 })
+  await ctx.addInitScript(() => { if (!localStorage.getItem('frost-runner-locker-v1')) localStorage.setItem('frost-runner-locker-v1', JSON.stringify({ version: 1, stars: 200, owned: [], missions: { 'shield-1': { value: 0, claimed: false }, 'orbs-run-25': { value: 25, claimed: false } }, equipped: {} })) })
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  const load = async () => { await page.goto(`${base}/?game=frost&debug&tier=high&world=01`); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800); active = page }
+  const saved = () => S(page, () => JSON.parse(localStorage.getItem('frost-runner-locker-v1')))
+  await load()
+  check('the start screen shows the wallet and a mission ready to claim', (await page.textContent('[data-testid=locker-btn]')).includes('200') && (await page.textContent('[data-testid=missions-btn]')).includes('1 to claim'))
+  await page.click('[data-testid=missions-btn]'); await sleep(200)
+  await page.click('[data-testid=claim-orbs-run-25]'); await sleep(200)
+  let l = await saved()
+  check('claiming pays the mission\'s stars once and saves it', l.stars === 210 && l.missions['orbs-run-25'].claimed === true && (await page.locator('[data-testid=claim-orbs-run-25]').count()) === 0, JSON.stringify(l))
+  await page.click('text=Back'); await page.click('[data-testid=locker-btn]')
+  await page.click('[data-testid=tab-TRAIL]'); await page.click('[data-testid=item-trail-rose]'); await page.click('[data-testid=item-trail-rose]')
+  await page.click('[data-testid=tab-SHIELD_STYLE]'); await page.click('[data-testid=item-shield-gold]'); await page.click('[data-testid=item-shield-gold]')
+  await page.click('[data-testid=tab-CAPE_COLOR]'); await page.click('[data-testid=item-cape-red]'); await page.click('[data-testid=item-cape-red]')
+  await page.click('[data-testid=tab-OUTFIT]'); await page.click('[data-testid=item-outfit-orchid]'); await page.click('[data-testid=item-outfit-orchid]')
+  l = await saved()
+  const worn = await S(page, () => JSON.parse(localStorage.getItem('frost-runner-settings-v1')).outfit)
+  check('buying spends exactly the prices (50 + 30 + 15 + 40)', l.stars === 210 - 135 && l.owned.length === 4, JSON.stringify(l))
+  check('the choices are saved (bought, equipped, outfit worn)', l.owned.includes('shield-gold') && l.owned.includes('cape-red') && l.owned.includes('outfit-orchid') && l.equipped.SHIELD_STYLE === 'shield-gold' && l.equipped.CAPE_COLOR === 'cape-red' && l.equipped.TRAIL === 'trail-rose' && worn === 'orchid', JSON.stringify([l, worn]))
+  await load()
+  l = await saved()
+  check('after a reload everything is still there', l.equipped.CAPE_COLOR === 'cape-red' && l.owned.includes('outfit-orchid'))
+  await page.keyboard.press('Enter'); await sleep(1500)
+  const look = await S(page, () => {
+    const sc = window.__frostRunner.debug.scene; let cape = null, bubble = null
+    sc.traverse((o) => { if (o.isMesh && o.material?.isMeshLambertMaterial && o.material.side === 2 && o.geometry.attributes.position.count === 18) cape = o })
+    return { cape: !!cape && cape.visible, capeColor: cape?.material.color.getHexString(), box: window.__frostRunner.sim.x }
+  })
+  check('the cape is drawn in the chosen colour while running', look.cape && look.capeColor === 'e63946', JSON.stringify(look))
+  const play = await S(page, () => { const s = window.__frostRunner.sim; return { w: s.stats, speed: s.speed } })
+  await S(page, () => { const s = window.__frostRunner.sim; s.stats.shieldBlocks = 1; const o = s.obstacles.find((q) => !q.active); Object.assign(o, { active: true, kind: 'wall', lane: 1, side: 0, x: 0, dist: s.dist + 6, id: 7001, passed: false, ghost: false }) })
+  await sleep(2500)
+  check('a real run that ends reports its tallies to the missions', await page.locator('[data-testid=mission-done]').count() === 1 || (await saved()).missions['shield-1']?.value === 1, JSON.stringify(await saved()))
+  check('no page errors (locker)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
 }
 
 if (want('music')) {

@@ -1,3 +1,25 @@
+# Frost — Phase 7.6: missions and the cosmetic Locker
+
+Requested: a missions tracker and a cosmetic locker (outfits, boot trails, shield styles, cape colours) with a star currency, persisted, with mission events tracked in the pure sim and no effect on hitboxes, physics or balance.
+
+## Where it lives
+- Sim: `sim.stats {rushSmashes, shieldBlocks, nearMisses}` (counted in the fixed step, reset by `startRun`); orbs, power-ups and distance reuse `orbCount`, `powerCount`, `dist`. `missions.js` `runMetrics(sim)` turns a finished run into numbers.
+- `missions.js`: 10 missions (SINGLE_RUN keeps the best run, CUMULATIVE adds up, SKILL = best run about skill), claim, buy, equip, defensive `sanitizeLocker`, save under `frost-runner-locker-v1` (stars, mission progress, owned ids, equipped ids). `cosmetics.js`: the catalogue and `describeCosmetics` (the `CosmeticItem` shape, derived `unlocked`/`equipped`).
+- UI: `LockerScreens.jsx` (Missions, Locker with four tabs) reached from the start screen; end-of-run panel names missions that just completed.
+- Looks: `scene/Cape.jsx` (one small mesh rewritten in place), shield colour in `PowerAuras.jsx`, boot trail motes in the existing `Sparkles.jsx` pool (no extra draw call), outfits through the existing outfit shader.
+
+## Decisions / deviations
+- Wallet stars (✦) are separate from level stars (★). Level stars and badges still unlock the first five outfits exactly as before; two new outfits (Orchid 40, Meadow 60) are bought. Outfit equip stays in Settings (`settings.outfit`) so there is one source of truth.
+- Only real runs report (Auto play never reaches the mission code). Missions are a fixed list, claimed by hand, so nothing depends on a clock.
+- The "cape/scarf" is a short cape panel hanging from her shoulders (a scarf streaming backwards is invisible from the chase camera). It is cosmetic geometry with no collision; Reduce motion hangs it still, boot trail is off with Reduce motion.
+- `?unlock=all` still opens outfits; it does not give free trails, capes or shields.
+
+## Checked
+`npm test` 288 pass (tests/missions.test.js: mission rules, claim-once, buy/equip, sanitize, persistence, sim tallies deterministic). e2e `ONLY=locker` 8/8.
+
+## Not verified
+Real phones (feel, frame rate, the cape's look in motion and in twilight), balance of mission rewards vs prices (guessed: about 180 stars of missions vs 335 of items), the flat cape shape is plain.
+
 # Frost — Phase 7.5: dynamic weather and lighting (day, dusk, twilight, aurora, snow squalls)
 
 Requested: the run moves from day into twilight with aurora skies and weather-driven snow, state in the sim, interpolated in the render layer, Reduce motion respected, no change to movement, obstacle layout or power-up timers.

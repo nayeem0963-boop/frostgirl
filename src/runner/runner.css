@@ -251,3 +251,21 @@
 .runner-wind.blow { background: rgba(26, 90, 160, 0.78); border-color: #bfe8ff; }
 .runner-wind-arrow { font-size: 18px; letter-spacing: -0.15em; }
 @media (max-height: 460px) { .runner-wind { top: calc(max(8px, env(safe-area-inset-top)) + 8px); left: auto; right: 12px; transform: none; } }
+
+/* Missions and Locker (7.6) */
+.runner-wallet { font-weight: 800; color: #ffe27a; }
+.runner-mission { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "t t" "b n"; gap: 4px 12px; align-items: center; padding: 8px 12px; color: #eaf6ff; border: 2px solid rgba(234, 246, 255, 0.45); border-radius: 14px; background: rgba(10, 30, 65, 0.6); }
+.runner-mission.done { border-color: #8fe3ff; }
+.runner-mission-title { grid-area: t; font-size: 15px; font-weight: 700; }
+.runner-mission-title small { font-weight: 400; opacity: 0.8; }
+.runner-mission-bar { grid-area: b; height: 8px; border-radius: 4px; background: rgba(234, 246, 255, 0.22); overflow: hidden; }
+.runner-mission-bar i { display: block; height: 100%; background: #8fe3ff; }
+.runner-mission-end { grid-area: n; display: flex; gap: 10px; align-items: center; justify-content: flex-end; font-size: 13px; min-width: 96px; }
+.runner-claim { min-height: 36px; padding: 4px 14px; font: inherit; font-weight: 800; color: #1a2a4a; background: #ffe27a; border: 0; border-radius: 12px; cursor: pointer; }
+.runner-claim:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.runner-tabs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; width: min(460px, 94vw); }
+.runner-tab { min-height: 36px; padding: 4px 12px; font: inherit; font-size: 14px; color: #eaf6ff; background: rgba(10, 30, 65, 0.6); border: 2px solid rgba(234, 246, 255, 0.45); border-radius: 12px; cursor: pointer; }
+.runner-tab.on { border-color: #8fe3ff; box-shadow: 0 0 0 2px rgba(143, 227, 255, 0.45); }
+.runner-tab:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.runner-missiondone { color: #ffe27a; }
+.runner-missions .runner-outfit-list, .runner-locker .runner-outfit-list { max-height: 52vh; overflow-y: auto; }
