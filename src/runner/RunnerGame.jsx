@@ -21,6 +21,11 @@ import { RunnerForest } from './scene/RunnerForest.jsx'
 import { slopeFor } from './scene/scenery.js'
 import { Obstacles } from './scene/Obstacles.jsx'
 import { Orbs } from './scene/Orbs.jsx'
+import { PowerOrbs } from './scene/PowerOrbs.jsx'
+import { Sparkles } from './scene/Sparkles.jsx'
+import { PowerAuras } from './scene/PowerAuras.jsx'
+import { PowerHud } from './PowerHud.jsx'
+import { powerHud, powerHudKey } from './power.js'
 import { RunnerAisha } from './scene/RunnerAisha.jsx'
 import { createSim, startRun, resetToReady, update, command, aheadOf } from './sim/sim.js'
 import { attachInput } from './sim/input.js'
@@ -79,12 +84,12 @@ function Shadow({ sim }) {
 }
 
 /** Steps the sim, publishes UI state, and drives the chase camera. */
-function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onClose, onJump, haptics, reduceMotion, meter, adaptive, onDowngrade, audio, debug }) {
+function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onPower, onClose, onJump, haptics, reduceMotion, meter, adaptive, onDowngrade, audio, debug }) {
   const gl = useThree((st) => st.gl)
   const scene = useThree((st) => st.scene)
   const cam = useThree((st) => st.camera)
   useEffect(() => { if (debug) { debug.gl = gl; debug.scene = scene; debug.camera = cam } }, [gl, scene, cam, debug])
-  const last = useRef({ phase: '', score: -1, orbs: -1, paused: false })
+  const last = useRef({ phase: '', score: -1, orbs: -1, paused: false, power: '' })
   const pos = useRef(new Vector3(0, 2.7, 5.6))
   const look = useRef(new Vector3(0, 0.6, -9))
   const tgt = useMemo(() => ({}), [])
@@ -133,13 +138,21 @@ function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onClose, onJump, ha
       camera.position.x += Math.sin(s.hitT * 120) * a
       camera.position.y += Math.cos(s.hitT * 97) * a * 0.7
     }
+    // the shield shattering: a little shake, a bit softer than the crash (skipped for reduced motion)
+    if (s.shieldBreakT >= 0 && s.shieldBreakT < 0.18 && !reduceMotion.current) {
+      const a = 0.045 * (1 - s.shieldBreakT / 0.18)
+      camera.position.x += Math.sin(s.shieldBreakT * 130) * a
+      camera.position.y += Math.cos(s.shieldBreakT * 101) * a * 0.7
+    }
     camera.lookAt(look.current)
 
     const l = last.current
     if (l.phase !== s.phase || l.paused !== s.paused) { l.phase = s.phase; l.paused = s.paused; onPhase(s.phase, s.paused) }
     const score = Math.floor(s.dist)
     if (score !== l.score && (score - l.score >= 1 || score === 0)) { l.score = score; onScore(score) }
-    if (s.orbCount !== l.orbs) { l.orbs = s.orbCount; onOrbs(s.orbCount) }
+    if (s.orbPoints !== l.orbs) { l.orbs = s.orbPoints; onOrbs(s.orbPoints) } // the HUD counter shows orb points (orbs x the Aurora multiplier); the stars use the plain count
+    const items = powerHud(s.activePowerUps), pk = powerHudKey(items)
+    if (pk !== l.power) { l.power = pk; onPower(items) }
   })
   return null
 }
@@ -216,7 +229,7 @@ function BendPatch({ bend }) {
   return null
 }
 
-function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, onOrbs, onClose, onJump, haptics, reduceMotion, highContrast, meter, adaptive, onDowngrade, audio, debug }) {
+function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, onOrbs, onPower, onClose, onJump, haptics, reduceMotion, highContrast, meter, adaptive, onDowngrade, audio, debug }) {
   const t = world.runner // this world's theme: src/worlds/runnerThemes.js (World 01 = the original look)
   return (
     <>
@@ -225,7 +238,7 @@ function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, o
       <hemisphereLight args={[t.light.hemiSky, t.light.hemiGround, t.light.hemiIntensity]} />
       <ambientLight intensity={t.light.ambientIntensity} color={t.light.ambient} />
       <directionalLight position={SUN_POSITION} color={t.light.sun} intensity={t.light.sunIntensity} />
-      <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
+      <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onPower={onPower} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
       {t.mist && <MistFog sim={sim} theme={t} />}
       {t.gust && <Gusts sim={sim} gust={t.gust} />}
       <BendPatch bend={bend} />
@@ -240,6 +253,9 @@ function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, o
         <RunnerForest sim={sim} quality={quality} slope={slopeFor(t)} />
         <group userData={{ noBend: true }}><RunnerAisha sim={sim} debug={debug} outfit={outfit} /></group>
         <Orbs sim={sim} />
+        <PowerOrbs sim={sim} />
+        <Sparkles sim={sim} quality={quality} />
+        <group userData={{ noBend: true }}><PowerAuras sim={sim} quality={quality} reduceMotion={reduceMotion} /></group>
         {t.hazards?.wolf && <Wolves sim={sim} />}
         <Ready />
       </Suspense>
@@ -309,6 +325,7 @@ export default function RunnerGame() {
   const [paused, setPaused] = useState(false)
   const [score, setScore] = useState(0)
   const [orbs, setOrbs] = useState(0)
+  const [power, setPower] = useState([]) // running power-ups for the HUD chips (power.js powerHud)
   const [endless, setEndless] = useState(false) // Endless mode: this world's obstacles with no finish line (opens once the world is finished)
   const endlessRef = useRef(false)
   const [close, setClose] = useState(0) // counts 'Close!' pops (a near miss: an obstacle passed within a hand's width)
@@ -439,7 +456,7 @@ export default function RunnerGame() {
       const ch = s.endless ? null : evaluateChallenge(world.id, { completed: done, endless: false, orbs: s.orbCount, seen: s.orbsSeen, tally: s.tally })
       const newOutfitsOf = (sm, dn, c) => { const before = progressRef.current; const after = sm.endless ? recordEndless(before, world.id, { distance: sm.dist }) : recordRun(before, world.id, { distance: sm.dist, orbs: sm.orbCount, completed: dn, stars: sm.stars, challenge: c?.done === true }); return newlyUnlocked(before, after, unlockAll) }
       const chNew = !!ch?.done && !progressRef.current.worlds[world.id]?.challenge
-      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew, newOutfits: newOutfitsOf(s, done, ch) })
+      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, points: s.orbPoints, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew, newOutfits: newOutfitsOf(s, done, ch) })
       setProgress((prev) => { const next = s.endless ? recordEndless(prev, world.id, { distance: s.dist }) : recordRun(prev, world.id, { distance: s.dist, orbs: s.orbCount, completed: done, stars: s.stars, challenge: ch?.done === true }); saveProgress(next); return next })
       overTimer.current = setTimeout(() => setShowOver(true), done ? DONE_DELAY : OVER_DELAY) // let the impact / the celebration play out first
     } else {
@@ -488,13 +505,14 @@ export default function RunnerGame() {
         camera={{ fov: 58, near: 0.1, far: 7000, position: [0, 2.7, 5.6] }}
         gl={glConfig}
       >
-        <Scene sim={sim} bend={bend} quality={quality} world={world} endless={endless} outfit={outfit} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} onPhase={onPhase} onScore={setScore} onOrbs={setOrbs} onClose={onClose} onJump={onJump} haptics={hapticsRef} reduceMotion={reduceRef} highContrast={settings.highContrast} debug={debug} />
+        <Scene sim={sim} bend={bend} quality={quality} world={world} endless={endless} outfit={outfit} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} onPhase={onPhase} onScore={setScore} onOrbs={setOrbs} onPower={setPower} onClose={onClose} onJump={onJump} haptics={hapticsRef} reduceMotion={reduceRef} highContrast={settings.highContrast} debug={debug} />
       </Canvas>
 
       {close > 0 && phase === 'running' && <span key={close} className="runner-close" aria-hidden="true" data-testid="close-call">Close!</span>}
+      {phase === 'running' && <PowerHud items={power} />}
       <div className="runner-hud" aria-live="polite">
         <span className="runner-score">{score} m</span>
-        <span className="runner-orbs" aria-label={`${orbs} orbs`}><i aria-hidden="true" />{orbs}</span>
+        <span className="runner-orbs" aria-label={`${orbs} orb points`}><i aria-hidden="true" />{orbs}</span>
         {saved.best > 0 && !auto && <span className="runner-best">Best {saved.best} m</span>}
         {auto && <span className="runner-auto" data-testid="auto-badge">Auto play</span>}
         {auto && <button className="runner-stop" onClick={exitAuto}>Stop</button>}
@@ -652,6 +670,7 @@ export default function RunnerGame() {
           <p className="runner-final">{outcome.distance}<small> m</small></p>
           <p className="runner-tag">{outcome.endless ? 'Endless run' : `of ${finish} m · ${Math.floor((outcome.distance / finish) * 100)}%`}</p>
           <p className="runner-orbs-final"><i aria-hidden="true" />{outcome.orbs} {outcome.orbs === 1 ? 'orb' : 'orbs'}{!outcome.endless && saved.bestOrbs > 0 && outcome.orbs >= saved.bestOrbs ? ' · best!' : ''}</p>
+          {outcome.points !== outcome.orbs && <p className="runner-tag" data-testid="orb-points">{outcome.points} orb points with Aurora ×2</p>}
           <p className="runner-tag">{outcome.endless ? (outcome.newBest ? 'New best!' : `Best ${saved.bestEndless ?? 0} m`) : (saved.best > 0 && outcome.distance >= saved.best ? 'New best!' : `Best ${saved.best} m`)}</p>
           {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}
           <button className="runner-btn" onClick={start} autoFocus>Restart</button>
@@ -665,6 +684,7 @@ export default function RunnerGame() {
           <p className="runner-world">{world.name}</p>
           <p className="runner-stars" aria-label={`${outcome.stars} of 3 stars`}><Stars n={outcome.stars} big /></p>
           <p className="runner-orbs-final"><i aria-hidden="true" />{outcome.orbs} / {outcome.seen} orbs</p>
+          {outcome.points !== outcome.orbs && <p className="runner-tag" data-testid="orb-points">{outcome.points} orb points with Aurora ×2</p>}
           <p className="runner-tag">{outcome.distance} m · best {saved.stars}★</p>
           {outcome.challenge && <p className="runner-tag runner-challenge" data-testid="challenge-result" data-done={outcome.challenge.done}>{outcome.challenge.done ? '◆' : '◇'} {outcome.challenge.text} · {outcome.challenge.done ? (outcome.challengeNew ? 'done!' : 'done') : progressLabel(outcome.challenge)}</p>}
           {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}

@@ -52,6 +52,14 @@ export const RECIPES = {
   gust: [noise('bandpass', 260, 900, 1.3, 0.28, { q: 0.8, swell: 0.5 })],
   hit: [noise('lowpass', 1600, 180, 0.38, 0.5), tone('sine', 95, 40, 0.32, 0.5), noise('highpass', 3500, 3500, 0.07, 0.25)],
   complete: [523, 659, 784, 1047].flatMap((f, i) => [tone('sine', f, f, 0.5, 0.18, { delay: i * 0.13 }), tone('sine', f * 2.01, f * 2.01, 0.35, 0.05, { delay: i * 0.13 })]),
+  // power-ups (7.3): each pickup has its own colour of sound; the shield and the rush smash have their own crack
+  'power:magnet': [tone('sine', 220, 440, 0.5, 0.2), tone('triangle', 330, 660, 0.45, 0.12, { delay: 0.08 }), tone('sine', 880, 880, 0.3, 0.08, { delay: 0.3 })],
+  'power:shield': [1568, 2093, 2637].map((f, i) => tone('sine', f, f, 0.38, 0.1, { delay: i * 0.06 })).concat([noise('highpass', 4200, 6000, 0.12, 0.08)]),
+  'power:rush': [noise('bandpass', 400, 3200, 0.6, 0.25, { q: 0.9, swell: 0.4 }), tone('sawtooth', 150, 700, 0.5, 0.12, { lowpass: 1500 })],
+  'power:aurora': [523, 659, 784, 1047].flatMap((f, i) => [tone('sine', f, f, 0.5, 0.12, { delay: i * 0.07 }), tone('sine', f * 1.015, f * 1.015, 0.5, 0.06, { delay: i * 0.07 })]),
+  shieldBreak: [noise('highpass', 2500, 6000, 0.25, 0.3), tone('sine', 1800, 300, 0.3, 0.2), tone('triangle', 700, 180, 0.35, 0.15)],
+  smash: [noise('lowpass', 3000, 300, 0.3, 0.4), tone('sine', 140, 50, 0.25, 0.35)],
+  powerEnd: [tone('sine', 660, 440, 0.25, 0.1)],
   // hazard warnings
   wolf: [tone('sawtooth', 78, 52, 0.75, 0.22, { lowpass: 420, tremolo: 14 })],
   shard: [tone('sine', 1900, 380, 0.95, 0.11), tone('triangle', 2500, 700, 0.7, 0.04, { delay: 0.1 })],
@@ -62,7 +70,7 @@ export const RECIPES = {
  * Loudness trim per sound, tuned from the offline measurement (scripts/audio-report.mjs): filtered noise carries far less energy than a
  * tone of the same gain, so each sound gets a multiplier that brings its measured peak into a sensible band. The crash is the loudest.
  */
-export const LEVEL = { start: 1.5, jump: 3.6, land: 3, lane: 12, duck: 6, orb: 3.2, nearMiss: 4.5, gust: 2.6, hit: 3.2, complete: 1.4, wolf: 2.6, shard: 2.4, hole: 1.4, step: 2.2 }
+export const LEVEL = { start: 1.5, jump: 3.6, land: 3, lane: 12, duck: 6, orb: 3.2, nearMiss: 4.5, gust: 2.6, hit: 3.2, complete: 1.4, wolf: 2.6, shard: 2.4, hole: 1.4, step: 2.2, 'power:magnet': 3, 'power:shield': 3, 'power:rush': 2.6, 'power:aurora': 3, shieldBreak: 3, smash: 3, powerEnd: 4 }
 
 /** The chime for an orb at a chain step. */
 export const orbRecipe = (step) => { const f = orbHz(step); return [tone('sine', f, f, 0.42, 0.2), tone('sine', f * 2.01, f * 2.01, 0.25, 0.06)] }
@@ -77,7 +85,7 @@ export const panFor = (event, ctx = {}) => {
 }
 
 /** The events the simulation emits that make a sound. */
-export const SOUND_EVENTS = ['start', 'jump', 'land', 'lane', 'duck', 'orb', 'nearMiss', 'gust', 'hit', 'complete']
+export const SOUND_EVENTS = ['start', 'jump', 'land', 'lane', 'duck', 'orb', 'nearMiss', 'gust', 'hit', 'complete', 'power:magnet', 'power:shield', 'power:rush', 'power:aurora', 'shieldBreak', 'smash', 'powerEnd']
 
 /** Ambient wind: gain and brightness (Hz of the low-pass). Thick mist muffles it; the player running opens it up a little. */
 export function ambientFor({ running, mist = 0, speed = 0 }) {

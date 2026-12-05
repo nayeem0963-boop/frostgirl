@@ -1,3 +1,66 @@
+# Frost — Phase 7.3: power-up orbs, a richer orb, grouped Settings and the outfit picker
+
+Requested as one change: expand the orb system with four power-ups (Magnet, Shield, Glacial Rush, Aurora Multiplier), their effects and a HUD. The outfit picker, the
+grouped Settings screen and the "new outfit" notice (earlier commits on this branch, PR 30) are described at the end.
+
+## Where it lives (and one deliberate difference from the brief)
+The brief spoke of `useGameStore` and `useFrame`. This game keeps its rules in a pure, fixed-step simulation (`sim/sim.js`, 120 Hz, deterministic, unit-tested) and only *draws* in React,
+so the power-up rules are in the sim and the scene reads them. The state has the names from the brief: `sim.activePowerUps = { magnetTimeRemaining, shieldActive, rushTimeRemaining, multiplierTimeRemaining }`
+and `sim.scoreMultiplier`. Timers count down in sim time (so a pause or a slow frame never stretches them) and effects end cleanly at 0.
+- `src/runner/power.js` data and pure helpers (durations, colours, spawn weights, the HUD list). `sim/sim.js` the rules. `scene/PowerOrbs.jsx` the four orb meshes, `scene/Sparkles.jsx` the one
+  pooled particle system, `scene/PowerAuras.jsx` the effects around Aisha, `PowerHud.jsx` the HUD chips. Sounds in `audio/sounds.js`, vibration in `feel.js`.
+
+## The orbs
+| Orb | Colour | Look | Effect |
+| --- | --- | --- | --- |
+| Standard Ice (existing) | Cyan `#4deeea` | the translucent glowing shell, with the crystalline core now turning the other way and tilted; frost glitter drifting up; a burst when collected | an orb point |
+| Magnet | Gold `#ffb703` | gold banded sphere inside two magnetic arcs | for 8 s, standard orbs within 12 m glide toward Aisha (exponential lerp, stronger when closer). Power-up orbs are not pulled. It also collects jump-arc orbs without a jump |
+| Shield | Sapphire `#0077b6` | a cut gem (flat-shaded facets) in a three-ring lattice | absorbs one hit (until used, no timer): the bubble shatters into ice shards, the camera shakes a little, then 0.5 s of invulnerability |
+| Glacial Rush | Electric cyan `#00f5d4` | a fast-spinning octahedron with eight spires | 4 s: scroll speed x1.4 (eased in and out), obstacles are smashed without ending the run, an icy trail on the ground and speed lines. Holes are glided over |
+| Aurora Multiplier | Violet `#7209b7` | a violet-to-pink sphere with a ring and a soft halo | 10 s: orb points x2 |
+All of them float, bob and turn. Picking up the same type again **refreshes** it to its full time (it does not add up); different types run side by side; the shield is one charge.
+
+## Rules worth knowing
+- **Spawning:** one power-up orb about every 220-320 m (the first between 150 and 230 m), the type drawn by weight (Magnet, Shield, Aurora 3 each, Rush 1), never the same type twice in a row. It
+  sits in the gap between two obstacle rows, in a lane that is open in both rows, so it never asks for anything the rows do not already ask for; where a pattern leaves a single open lane (two walls side
+  by side, a zig-zag) it sits in that narrow corridor, the riskier line. Standard orbs it would overlap are dropped. A 1,500 m level gets 5-6 (measured over eight seeds with the Auto play bot).
+  I chose one shared schedule rather than a separate one per type, because four independent schedules at 200-300 m each would keep a power-up running most of the time.
+- **Its own random stream** (`sim.powerGen`, seeded from the run's seed): obstacles and standard orbs are laid out exactly as before (a test compares two runs, with and without power-ups).
+- **Stars are not touched.** `orbCount` and `orbsSeen` are the standard orbs only (power-up orbs are a separate pool), so the star thresholds mean what they did. The **Aurora x2 applies to orb
+  points** (`sim.orbPoints`), which is what the HUD counter shows; the end-of-run panel still shows orbs collected / seen and adds "N orb points with Aurora x2" when they differ. Distance is not multiplied.
+  Challenges count what they counted (orbs, near misses, obstacles passed); an obstacle that Rush smashed or an invulnerable run let through counts as neither passed nor a near miss.
+- **Invulnerability is per obstacle:** once the shield, Rush or a grace period lets her through an obstacle it can no longer hit her, even if the grace time ends while she is still inside it (a bug the
+  tests found). I added a 0.5 s grace after Rush ends (not in the brief) so nothing is waiting the instant it stops.
+- **Auto play** is unchanged: the bot ignores power-ups and still survives; they only help it. Auto play makes no power-up sounds (like all sounds).
+
+## HUD and effects
+- Chips under the progress bar: an icon in a ring that empties, the seconds left below ("5s"; "1 hit" for the shield; "x2 8s" for Aurora). The last 2 s pulse (not with Reduce motion).
+- Aura at her feet (Magnet ring, plus an inward ripple on the high tier), a translucent ice bubble (lattice edges on the high tier), Rush: ground trail and speed lines (high tier only, not with Reduce motion).
+- Particles: one pooled `Points` (260 particles, alpha-faded so they show on bright snow); the glitter is thinner on the low tier and off on the lowest.
+- **Reduce motion** turns off the camera shake, the blinking of the Magnet ring in its last 1.5 s, the speed lines and the chip pulse.
+- Sound: each pickup has its own synthesized chime, plus a shield crack, a smash and a soft end tick. Vibration: a double tap on pickup, a pattern when the shield breaks.
+
+## Renderer cost (measured with `scripts/runner-perf.mjs`, software GL, so draw calls and triangles are meaningful, frame times are not)
+- Baseline on `master`: 27 draw calls, 334k / 283k triangles (desktop / phone portrait, the script's busy scene). With this change: **28 / 28** and 332k / 286k, sim + camera step 0.28 / 0.20 ms (was 0.19 / 0.16).
+  The one extra call is the shared particle system. Orb meshes and auras draw only while they exist: a power-up orb in view is 2 more calls (core + aura), Magnet 1-2, Shield 1-2, Rush 1-2
+  (the extras are high tier only). **Several effects at once on a busy screen can pass the 30-call guideline for a moment** (for example 28 + a power-up orb in view + Shield + Magnet = 32). The spawn spacing
+  makes the worst case rare (a timed effect lasts 50-110 m and the next orb comes 220+ m later), but it is not impossible and I did not measure it on a phone.
+
+## Tests (run here)
+- `npm test`: 236 -> 249 (new `tests/power.test.js`, 13 tests: the spec numbers; spawn cadence, lanes, clearance and variety over four seeds and 1,800 m; the layout is identical with and without
+  power-ups; durations, refresh and side-by-side; every timer ends; Aurora points vs orb count vs stars; Magnet radius, smoothness and end; Shield absorbs exactly one hit and the grace window; Rush x1.4, smash,
+  holes, the grace after it; clean start; bounded queues; HUD data; Auto play still survives on three worlds). One older orb test now turns power-ups off, because a standing runner picks up a Magnet and pulls the orbs it measures.
+- Browser: new `ONLY=power` section, 15/15 (orb meshes appear; chips and seconds; Magnet pulls from another lane; Aurora points on the HUD; the Shield absorbs a wall; Rush speeds up and smashes a wall; pause holds timers;
+  chips disappear at 0; a new run starts clean; no page errors). Stills checked at 420x760.
+- **Not verified:** how any of it looks and feels on a real phone in motion; frame rates on devices; the sound levels (`LEVEL` trims for the new sounds are estimates: `scripts/audio-report.mjs` was not run);
+  whether the durations, spawn rate and Rush's smash make the game too easy (they are the numbers from the brief, untested on a human; Rush in Endless adds up to about 20 m of distance per pickup compared with
+  running normally, so Endless bests are slightly easier to set).
+
+## Also on this branch
+- **Outfit picker** (Settings > Outfit): all five outfits with a swatch, "Wearing / Tap to wear" and what a locked one needs; Aisha stays visible and recolours at once. (Before, the button only cycled through unlocked outfits, so on a fresh save it did nothing.)
+- **Settings** is three grouped lists (Audio & feel, Play, Accessibility & controls) with real switches and choice rows; short screens put the groups side by side.
+- **New outfit** notice with a Wear button on the run-end panels when a run unlocks one.
+
 # Frost — Phase 7.2: the spiral mountain trail and one HUD
 
 Second half of "Retire Frost Girl & integrate the spiral mountain adventure" (7.1 removed the prototype and its entry points).

@@ -151,6 +151,9 @@ export function createAudio({ AudioContext: Ctor = typeof window !== 'undefined'
       case 'lane': case 'gust': return play(name, RECIPES[name], { pan: panFor(name, { dir }) })
       case 'hit': duckMusic(1.2); return play('hit', RECIPES.hit, { priority: true })
       case 'complete': duckMusic(1.5); return play('complete', RECIPES.complete, { priority: true })
+      case 'power:magnet': case 'power:shield': case 'power:rush': case 'power:aurora': return play(name, RECIPES[name], { pan: panFor(name, { x: sim.x }), priority: true })
+      case 'shieldBreak': case 'smash': return play(name, RECIPES[name], { pan: panFor(name, { x: sim.x }), priority: true })
+      case 'powerEnd': return play(name, RECIPES[name], { gain: 0.8 })
       case 'jump': case 'land': case 'duck': case 'nearMiss': case 'start': return play(name, RECIPES[name], { pan: panFor(name, { x: sim.x }) })
       default: return false
     }

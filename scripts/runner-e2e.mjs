@@ -61,7 +61,7 @@ const clear = (page) => S(page, () => { const s = window.__frostRunner.sim; for 
 const place = (page, kind, lane, ahead) => S(page, ([kind, lane, ahead]) => {
   const s = window.__frostRunner.sim
   const o = s.obstacles.find((x) => !x.active)
-  Object.assign(o, { active: true, kind, x: kind === 'wall' ? [-2.2, 0, 2.2][lane] : 0, dist: s.dist + ahead, id: 9000 })
+  Object.assign(o, { active: true, kind, x: kind === 'wall' ? [-2.2, 0, 2.2][lane] : 0, dist: s.dist + ahead, id: 9000, ghost: false }) // (the sim's own spawner resets `ghost`; a hand-placed one must too)
 }, [kind, lane, ahead])
 
 // ------------------------------------------------------------------ desktop
@@ -1258,6 +1258,64 @@ if (want('outfit')) {
     await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
     check('and names nothing as locked', /All outfits unlocked/.test(await page.getByTestId('outfit').getAttribute('title')))
     await ctx.close() }
+}
+
+// ------------------------------------------------------------------ power-up orbs (Phase 7.3)
+if (want('power')) {
+  const { ctx, page, errors } = await open({ width: 420, height: 760 }, false, '&tier=high')
+  const chips = () => page.locator('[data-testid="power-hud"] .runner-pu')
+  const chip = (id) => page.locator(`[data-testid="power-hud"] .runner-pu[data-power="${id}"]`)
+  const pu = () => S(page, () => { const s = window.__frostRunner.sim; return { ...s.activePowerUps, mult: s.scoreMultiplier, boost: s.boost, points: s.orbPoints, orbs: s.orbCount, inv: s.invulnTime, phase: s.phase } })
+  const give = (type) => S(page, (type) => { const s = window.__frostRunner.sim; const p = s.powerOrbs.find((q) => !q.active); Object.assign(p, { active: true, taken: false, takenT: 0, type, x: [-2.2, 0, 2.2][s.lane], y: 0.9, dist: s.dist + 0.4, id: 70 + Math.random() }) }, type)
+  const basicInstanced = () => S(page, () => { let n = 0; window.__frostRunner.debug.scene.traverse((o) => { if (o.isInstancedMesh && o.visible && o.count > 0 && o.material.isMeshBasicMaterial) n++ }); return n })
+  await page.keyboard.press('Enter'); await sleep(500); await clear(page)
+  await S(page, () => { const s = window.__frostRunner.sim; s.powerups = false; for (const p of s.powerOrbs) p.active = false; for (const o of s.orbs) o.active = false })
+  check('a run starts with no power-up chips', (await chips().count()) === 0)
+  const n0 = await basicInstanced()
+  await S(page, () => { const s = window.__frostRunner.sim; Object.assign(s.powerOrbs[0], { active: true, taken: false, takenT: 0, type: 'rush', x: 0, y: 0.9, dist: s.dist + 40, id: 71 }) }); await sleep(250)
+  check('a power-up orb ahead is drawn (its core and aura meshes appear)', (await basicInstanced()) - n0 >= 2, `${n0} -> ${await basicInstanced()}`)
+  await page.screenshot({ path: `${out}/50-power-orb-ahead.png` })
+  await S(page, () => { for (const p of window.__frostRunner.sim.powerOrbs) p.active = false })
+  // Magnet: the chip, the pull of an orb from another lane
+  await give('magnet'); await sleep(200)
+  check('picking up a Magnet shows its chip with the seconds left', (await chip('magnet').count()) === 1 && /^\d+s$/.test((await chip('magnet').locator('.runner-pu-time').innerText()).trim()), await chips().allInnerTexts().then((t) => t.join('|')))
+  await S(page, () => { const s = window.__frostRunner.sim; const lane = s.lane === 0 ? 2 : 0; const o = s.orbs.find((q) => !q.active); Object.assign(o, { active: true, taken: false, takenT: 0, x: [-2.2, 0, 2.2][lane], y: 0.9, dist: s.dist + 9, id: 990 }) })
+  const o0 = (await pu()).orbs; await sleep(1500)
+  check('the Magnet pulls an orb in from the next lane', (await pu()).orbs === o0 + 1, JSON.stringify(await pu()))
+  await page.screenshot({ path: `${out}/51-power-magnet.png` })
+  // Aurora: orb points double (the HUD counter), the plain orb count does not
+  await give('aurora'); await sleep(200)
+  const before = await pu()
+  await S(page, () => { const s = window.__frostRunner.sim; const o = s.orbs.find((q) => !q.active); Object.assign(o, { active: true, taken: false, takenT: 0, x: [-2.2, 0, 2.2][s.lane], y: 0.9, dist: s.dist + 3, id: 991 }) }); await sleep(900)
+  const after = await pu()
+  check('Aurora doubles orb points but the orb count (and stars) rises by one', after.points - before.points === 2 && after.orbs - before.orbs === 1 && after.mult === 2, JSON.stringify([before, after]))
+  check('the HUD orb counter shows the points', (await page.locator('.runner-orbs').innerText()).trim() === String(after.points))
+  check('the Aurora chip reads x2', /×2/.test(await chip('aurora').innerText()))
+  // Shield: one hit absorbed
+  await give('shield'); await sleep(200)
+  check('the Shield chip says 1 hit', (await chip('shield').count()) === 1 && /1 hit/.test(await chip('shield').innerText()))
+  await page.screenshot({ path: `${out}/52-power-shield.png` })
+  await place(page, 'wall', await S(page, () => window.__frostRunner.sim.lane), 7); await sleep(1800)
+  const st = await pu()
+  check('the Shield absorbs a wall: the run goes on, the shield is gone, its chip too', st.phase === 'running' && st.shieldActive === false && (await chip('shield').count()) === 0 && (await count(page, 'shieldBreak')) === 1, JSON.stringify(st))
+  // Glacial Rush: faster, smashes a wall
+  await sleep(700); await give('rush'); await sleep(900)
+  const r = await pu()
+  check('Glacial Rush speeds the scroll up toward x1.4', r.boost > 1.25 && r.rushTimeRemaining > 0 && (await chip('rush').count()) === 1, JSON.stringify(r))
+  await page.screenshot({ path: `${out}/53-power-rush.png` })
+  await place(page, 'wall', await S(page, () => window.__frostRunner.sim.lane), 14); await sleep(1500)
+  check('the Rush smashes a wall without ending the run', (await pu()).phase === 'running' && (await count(page, 'smash')) >= 1)
+  // pause: timers hold; end of timers: chips go
+  await S(page, () => { window.__frostRunner.sim.activePowerUps.magnetTimeRemaining = 0.3 }); await give('magnet'); await sleep(100)
+  await page.keyboard.press('p'); await realSleep(400)
+  const held = (await pu()).magnetTimeRemaining; await realSleep(1200)
+  check('a paused run holds the timers', Math.abs((await pu()).magnetTimeRemaining - held) < 1e-6 && held > 0)
+  await page.keyboard.press('p'); await realSleep(300)
+  await S(page, () => { const a = window.__frostRunner.sim.activePowerUps; a.magnetTimeRemaining = 0.4; a.multiplierTimeRemaining = 0.4; a.rushTimeRemaining = 0 }); await sleep(900); await realSleep(300)
+  check('when the timers reach 0 the chips disappear and the multiplier resets', (await chips().count()) === 0 && (await pu()).mult === 1)
+  check('a new run starts clean (no power-ups carried over)', await (async () => { await page.keyboard.press('r'); await realSleep(600); const q = await pu(); return !q.shieldActive && q.magnetTimeRemaining === 0 && q.rushTimeRemaining === 0 && q.multiplierTimeRemaining === 0 && q.mult === 1 })())
+  check('no page errors (power-ups)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
 }
 
 if (want('music')) {

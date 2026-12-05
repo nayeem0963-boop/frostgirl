@@ -20,6 +20,8 @@ each finished by running a set distance (1500-2000 m) and each with its own look
 
 Finishing a world opens the next and earns 1-3 stars (the share of orbs collected). Each world also has an optional challenge (a badge), and
 once a world is finished it also offers Endless mode. **Auto play** (a watch-only bot) is on the start screen and doubles as the test harness.
+**Power-up orbs** (about one every 220-320 m, rare): Magnet (pulls orbs within 12 m for 8 s), Shield (absorbs one hit), Glacial Rush (4 s, x1.4 speed, smashes obstacles) and Aurora
+Multiplier (orb points x2 for 10 s). They are picked up inside a run and nothing is saved or bought; the stars still count plain orbs. Chips under the progress bar show what is running. See `src/runner/power.js` and Phase 7.3 in docs/FROST.md.
 Outfits for Aisha (colour variants) unlock from stars and badges. Everything is cosmetic or progress: there is no shop, no purchase and no
 online score.
 
@@ -65,7 +67,7 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
 
 | Script | What it does |
 | --- | --- |
-| `node scripts/runner-e2e.mjs <url>` | browser end-to-end checks of a built, served game (`npm run build && npm run preview`, then the preview address). `ONLY=desktop,phone,auto,level,worlds,select,settings,feel,endless,offline,quality,sound,music,challenge,outfit,entry,spiral,wolf,shard,hole,mist,gust,palace,orbs` runs chosen sections. The full run takes about half an hour on a software renderer. |
+| `node scripts/runner-e2e.mjs <url>` | browser end-to-end checks of a built, served game (`npm run build && npm run preview`, then the preview address). `ONLY=desktop,phone,auto,level,worlds,select,settings,feel,endless,offline,quality,sound,music,challenge,outfit,entry,spiral,wolf,shard,hole,mist,gust,palace,orbs,power` runs chosen sections. The full run takes about half an hour on a software renderer. |
 | `node scripts/runner-perf.mjs <url> --budget [--world=NN]` | draw calls and triangles against the mobile budget (<= 350k triangles, <= 30 draw calls) |
 | `node scripts/net-report.mjs <built-dir> [query]` | bytes over the wire for a first visit, a second visit and an offline reload |
 | `node scripts/difficulty-report.mjs [seeds]` | the Auto play bot over every world and difficulty: density, tightness, finish rate (no browser) |
@@ -74,7 +76,7 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
 ## Standing rules
 
 - Keep **Auto play** in every version. (The standalone "Frost Girl" prototype was retired on request; its spiral mountain trail now lives in Frost's Worlds 01 and 03.)
-- Birds and skins (outfits) are cosmetic only: the same physics for everyone. No monetization, shops, daily challenges or leaderboard backends.
+- Birds and skins (outfits) are cosmetic only: the same physics for everyone. Power-ups are pickups inside a run (the same for everyone, never bought or saved); they never change the star thresholds or the obstacle layout. No monetization, shops, daily challenges or leaderboard backends.
 - Obstacles stay fair: a reaction-time rule bounds every gap (`src/runner/sim/patterns.js`), at every difficulty.
 - Mobile budget: at most about 350k triangles and 30 draw calls per frame; 60 fps is the target and 30 the floor.
 - Do not claim something was tested if it was not. Real-device frame rates, how the sound and outfits feel, and how hard the challenges are have **not** been measured by a human yet.
@@ -84,6 +86,7 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
 - `src/runner/` the runner: `sim/` is the pure fixed-step simulation (obstacle generator, hazards, bot), `scene/` the three.js scenery,
   `audio/` the synthesized sound, plus settings, progress, challenges, outfits, quality tiers and difficulty.
 - `src/worlds/runnerThemes.js` the data for each world (colours, hazards, pattern weights, finish distance); `src/worlds/config.js` the registry.
+- `src/runner/power.js` the power-up orbs' data and helpers (rules in `sim/sim.js`; drawn by `scene/PowerOrbs.jsx`, `Sparkles.jsx`, `PowerAuras.jsx`; HUD in `PowerHud.jsx`).
 - `src/runner/bend.js` the spiral trail's path (pure maths, tested); `src/runner/scene/bendMaterial.js` the vertex shader patch that draws it.
 - `src/expedition/` the earlier expedition prototype. `public/assets/` models (`expedition/*.glb`), world paintings and the orb.
 - `docs/FROST.md` the full design and test record, newest phase first. `docs/PLAN-PHASE-6.md` the upgrade plan and what became of it.

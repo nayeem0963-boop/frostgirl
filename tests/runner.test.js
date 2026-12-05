@@ -490,6 +490,7 @@ test('orbs: a collected-orb count and pool reset on restart', () => {
 test('orbs: spawned in gaps only, clear of every obstacle, deterministic, within the pool', () => {
   for (const seed of [1, 2, 3, 4]) {
     const s = started(seed)
+    s.powerups = false // this is about the layout of standard orbs: a standing runner would pick up a Magnet and pull them around (power-ups: tests/power.test.js)
     const rows = new Map(), orbs = new Map()
     for (let i = 0; i < 60 * 120; i++) {
       s.phase = 'running'; update(s, 1 / 60)

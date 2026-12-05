@@ -221,3 +221,22 @@
 .runner-newoutfit .runner-swatch { width: 20px; height: 20px; }
 .runner-wear { min-height: 32px; padding: 4px 14px; border: 0; border-radius: 16px; font: inherit; font-weight: 700; font-size: 14px; color: #0c2a52; background: #fff; cursor: pointer; }
 .runner-wear:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* power-up chips (7.3): an icon in a ring that empties as the time runs out, the seconds under it; under the progress bar, top left */
+.runner-power {
+  position: absolute; left: 14px; top: calc(max(10px, env(safe-area-inset-top)) + 70px); margin: 0; padding: 0; list-style: none; display: flex; gap: 10px; pointer-events: none;
+}
+.runner-pu { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #fff; text-shadow: 0 1px 4px rgba(10, 30, 60, 0.9); }
+.runner-pu-ring {
+  position: relative; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--c);
+  background: conic-gradient(var(--c) calc(var(--p) * 360deg), rgba(255, 255, 255, 0.2) 0);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--c) 55%, transparent);
+}
+.runner-pu-ring::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: rgba(10, 30, 65, 0.82); }
+.runner-pu-ring svg { position: relative; }
+.runner-pu-time { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; white-space: nowrap; }
+.runner-pu.ending .runner-pu-ring { animation: runner-pu-pulse 0.5s ease-in-out infinite alternate; }
+@keyframes runner-pu-pulse { from { transform: scale(1); } to { transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .runner-pu.ending .runner-pu-ring { animation: none; } }
+.runner-root[data-reduce-motion="true"] .runner-pu.ending .runner-pu-ring { animation: none; }
+@media (max-height: 460px) { .runner-power { top: calc(max(8px, env(safe-area-inset-top)) + 62px); } .runner-pu-ring { width: 38px; height: 38px; } }
