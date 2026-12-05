@@ -52,6 +52,7 @@ All of them float, bob and turn. Picking up the same type again **refreshes** it
   holes, the grace after it; clean start; bounded queues; HUD data; Auto play still survives on three worlds). One older orb test now turns power-ups off, because a standing runner picks up a Magnet and pulls the orbs it measures.
 - Browser: new `ONLY=power` section, 15/15 (orb meshes appear; chips and seconds; Magnet pulls from another lane; Aurora points on the HUD; the Shield absorbs a wall; Rush speeds up and smashes a wall; pause holds timers;
   chips disappear at 0; a new run starts clean; no page errors). Stills checked at 420x760.
+- Regression `ONLY=desktop,phone,auto,level,orbs,sound,feel,settings,outfit,endless` 171/171 on the final code (the remaining sections - worlds, offline, quality, music, challenge, spiral, wolf, shard, hole, mist, gust, palace, entry - were not re-run for this change).
 - **Not verified:** how any of it looks and feels on a real phone in motion; frame rates on devices; the sound levels (`LEVEL` trims for the new sounds are estimates: `scripts/audio-report.mjs` was not run);
   whether the durations, spawn rate and Rush's smash make the game too easy (they are the numbers from the brief, untested on a human; Rush in Endless adds up to about 20 m of distance per pickup compared with
   running normally, so Endless bests are slightly easier to set).
