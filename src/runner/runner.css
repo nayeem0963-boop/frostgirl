@@ -240,3 +240,14 @@
 @media (prefers-reduced-motion: reduce) { .runner-pu.ending .runner-pu-ring { animation: none; } }
 .runner-root[data-reduce-motion="true"] .runner-pu.ending .runner-pu-ring { animation: none; }
 @media (max-height: 460px) { .runner-power { top: calc(max(8px, env(safe-area-inset-top)) + 62px); } .runner-pu-ring { width: 38px; height: 38px; } }
+
+/* 7.4 wind cue: a pill with an arrow toward the side the gust pushes; below the power-up chips' row, centred */
+.runner-wind {
+  position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 76px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px; pointer-events: none;
+  background: rgba(14, 40, 78, 0.62); color: #eaf6ff; font: 700 13px/1 system-ui, sans-serif; letter-spacing: 0.04em;
+  border: 1px solid rgba(190, 230, 255, 0.5); text-shadow: 0 1px 2px rgba(0, 0, 40, 0.5);
+}
+.runner-wind.blow { background: rgba(26, 90, 160, 0.78); border-color: #bfe8ff; }
+.runner-wind-arrow { font-size: 18px; letter-spacing: -0.15em; }
+@media (max-height: 460px) { .runner-wind { top: calc(max(8px, env(safe-area-inset-top)) + 8px); left: auto; right: 12px; transform: none; } }

@@ -27,3 +27,16 @@ export function PowerHud({ items }) {
     </ul>
   )
 }
+
+/** A gust is coming (1 s of warning) or blowing (2 s): an arrow on the side the wind pushes toward. Plain text and shape, so it needs no animation. */
+export function WindCue({ wind }) {
+  const right = wind.dir > 0
+  return (
+    <div className={`runner-wind ${wind.phase}`} data-testid="wind-cue" data-dir={wind.dir} role="status"
+      aria-label={`${wind.phase === 'warn' ? 'Wind coming' : 'Wind blowing'}, pushing ${right ? 'right' : 'left'}: steer ${right ? 'left' : 'right'} to hold your line`}>
+      {!right && <span className="runner-wind-arrow" aria-hidden="true">‹‹</span>}
+      <span>{wind.phase === 'warn' ? 'Wind' : 'Wind!'}</span>
+      {right && <span className="runner-wind-arrow" aria-hidden="true">››</span>}
+    </div>
+  )
+}

@@ -1,6 +1,6 @@
 // Pure runner simulation (no React / three): state machine, player physics,
 // obstacle pool + spawner, and collision. Fixed-step so it is deterministic.
-import { NEAR_MISS, LANES, PLAYER, RUN, OBSTACLES, ANIM, ORBS, LEVEL, WOLF, SHARD, HOLE } from '../config.js'
+import { NEAR_MISS, LANES, PLAYER, RUN, OBSTACLES, ANIM, ORBS, LEVEL, WOLF, SHARD, HOLE, HAZARD } from '../config.js'
 import { starsFor } from '../progress.js'
 import { mistAt, fogAt, visionRange } from './mist.js'
 import { gustAt, avoidGust } from './gust.js'
@@ -8,6 +8,7 @@ import { DEFAULT_DIFFICULTY, modeOf, weightsFor } from './difficulty.js'
 import { nextPattern, sig, openLanes } from './patterns.js'
 import { themeFor } from '../../worlds/runnerThemes.js'
 import { POWER, freshPower, pickType, nextPowerGap } from '../power.js'
+import { curvatureAtDist, driftTarget, freshWind, nextWindGap, windEnvelope } from './hazards.js'
 
 export const STEP = 1 / 120
 export const POOL = 24
@@ -91,12 +92,20 @@ export function createSim(seed = 1, world = themeFor('01')) {
     boost: 1, // scroll-speed factor: eases up to POWER.rush.speed during Glacial Rush
     shieldBreakT: -1, // seconds since the shield broke (-1 = not recently): the camera shakes briefly
     fx: [], // visual effect requests for the renderer
+    // spiral hazards (7.4, hazards.js): boulders and crevasses are variants of wall / ridge rows; drift and wind move her sideways. Own random streams.
+    hazards: true,
+    hz: { rand: mulberry32((seed ^ HAZARD.seedSalt) >>> 0), windRand: mulberry32((seed ^ HAZARD.seedSalt ^ 0x51ed270b) >>> 0) },
+    wind: { next: 1e9, t: -1, dir: 1 }, // next = run time of the next gust; t = seconds since its warning began (-1 = none)
+    windForce: 0, // the sideways force on her right now (+ = right), after steering and Glacial Rush
+    windOffset: 0, drift: 0, lateral: 0, // metres: the wind's push, the bend's push, and their sum (added to her lane position)
+    steerDir: 0, steerT: 0, // the last lane press and how long it still counts as steering
   }
 }
 
-export function startRun(sim, seed = sim.seed + 1, { auto = false, difficulty = DEFAULT_DIFFICULTY, endless = false, powerups = true } = {}) {
+export function startRun(sim, seed = sim.seed + 1, { auto = false, difficulty = DEFAULT_DIFFICULTY, endless = false, powerups = true, hazards = true } = {}) {
   sim.seed = seed
   sim.powerups = powerups // power-up orbs on (default) or off
+  sim.hazards = hazards // spiral hazards (boulders, crevasses, drift, wind) on (default) or off
   sim.auto = auto
   sim.endless = endless // Endless: the world's obstacles forever, no finish line (a crash ends the run); stars and level bests are not touched
   sim.difficulty = difficulty // 'easy' | 'normal' | 'hard' (sim/difficulty.js): only the generator reads it
@@ -115,6 +124,8 @@ export function startRun(sim, seed = sim.seed + 1, { auto = false, difficulty = 
   sim.powerGen = { rand: mulberry32((seed ^ POWER.seedSalt) >>> 0), nextAt: POWER.first, last: null, n: 1 }
   sim.powerGen.nextAt = POWER.first + sim.powerGen.rand() * 80 // the first one is somewhere between 150 and 230 m
   sim.activePowerUps = freshPower(); sim.scoreMultiplier = 1; sim.orbPoints = 0; sim.powerCount = 0; sim.invulnTime = 0; sim.boost = 1; sim.shieldBreakT = -1; sim.fx.length = 0
+  sim.hz = { rand: mulberry32((seed ^ HAZARD.seedSalt) >>> 0), windRand: mulberry32((seed ^ HAZARD.seedSalt ^ 0x51ed270b) >>> 0) }
+  sim.wind = freshWind(sim.hz.windRand); sim.windForce = 0; sim.windOffset = 0; sim.drift = 0; sim.lateral = 0; sim.steerDir = 0; sim.steerT = 0
   sim.orbCount = 0; sim.orbsSeen = 0; sim.stars = 0; sim.doneT = 0; sim.mist = 0; sim.vision = 1e9; sim.nextGust = 0
   sim.tally = { passed: {}, close: {}, closeInMist: 0, closeAfterGust: 0, holesJumped: 0, lastGust: -1e9 }
   sim.events.length = 0
@@ -136,10 +147,11 @@ export function command(sim, cmd, fromBot = false) {
   if (sim.auto && !fromBot) return false // Auto play is watch-only: player input is ignored
   if (cmd === 'left' || cmd === 'right') {
     const dir = cmd === 'left' ? -1 : 1
+    sim.steerDir = dir; sim.steerT = HAZARD.wind.steerWindow // a press counts as steering for a moment, even at the edge lane: it leans against the wind
     if (sim.laneT < 0.5) { sim.queued = { dir, ttl: PLAYER.queueTime }; return false } // mid-glide: buffer ONE change
     const next = sim.lane + dir
     if (next < 0 || next > 2) return false
-    sim.laneFrom = sim.x
+    sim.laneFrom = sim.x - sim.lateral
     sim.lane = next
     sim.laneT = 0
     sim.queued = null
@@ -181,7 +193,7 @@ export function playerBox(sim, out = {}, ducked = sim.duck > 0 && sim.grounded) 
 }
 
 export function obstacleBox(o, out = {}) {
-  const d = OBSTACLES[o.kind]
+  const d = OBSTACLES[o.variant ?? o.kind] // a boulder / crevasse variant has its own box
   out.x0 = o.x - d.halfW; out.x1 = o.x + d.halfW
   out.y0 = d.y0; out.y1 = d.y1
   out.dz0 = -d.halfD; out.dz1 = d.halfD // relative to the obstacle's own z
@@ -253,7 +265,24 @@ function place(sim, row, at) {
     o.dist = at
     o.row = sim.gen.n
     o.passed = false
+    o.variant = null; o.landed = true; o.tele = -1; o.bridged = false; o.bridgeT = 0 // spiral hazards (7.4): see pickVariant
+    pickVariant(sim, row, o, at)
     o.ghost = false // set once Glacial Rush, a broken shield or the grace time let her through it: it can no longer hit her
+  }
+}
+
+/**
+ * Spiral hazards (7.4): a single-lane wall may be a falling ice boulder, and on a sharp bend a ridge row may be a crevasse. Only the
+ * variant is chosen here: the row, its lane and its place are exactly what the generator picked, so every fairness rule still holds.
+ * Uses its own random stream (sim.hz), drawn only for eligible rows, so the same seed gives the same hazards on every run.
+ */
+function pickVariant(sim, row, o, at) {
+  if (!sim.hazards || sim.gen.n < HAZARD.crevasse.fromRow) return
+  const mode = modeOf(sim.difficulty).hazard // easy: fewer, hard: more
+  if (row.kind === 'wall' && row.lanes.length === 1 && sim.gen.n >= HAZARD.boulder.fromRow) {
+    if (sim.hz.rand() < HAZARD.boulder.share * mode) { o.variant = 'boulder'; o.landed = false }
+  } else if (row.kind === 'ridge' && Math.abs(curvatureAtDist(sim.world, at, sim.endless)) >= HAZARD.crevasse.minCurvature) {
+    if (sim.hz.rand() < HAZARD.crevasse.share * mode) o.variant = 'crevasse'
   }
 }
 
@@ -337,9 +366,9 @@ function stepPlayer(sim, dt) {
   const prevX = sim.x
   if (sim.laneT < 1) {
     sim.laneT = Math.min(1, sim.laneT + dt / PLAYER.laneTime)
-    sim.x = sim.laneFrom + (LANES[sim.lane] - sim.laneFrom) * easeOut(sim.laneT)
+    sim.x = sim.laneFrom + (LANES[sim.lane] - sim.laneFrom) * easeOut(sim.laneT) + sim.lateral
   } else {
-    sim.x = LANES[sim.lane]
+    sim.x = LANES[sim.lane] + sim.lateral // lateral = 0 unless the bend or the wind is pushing her (hazards.js)
   }
   sim.vx = (sim.x - prevX) / dt
   if (sim.queued) {
@@ -441,9 +470,34 @@ function pullOrbs(sim, dt) {
   }
 }
 
+/** The bend carries her outward and a gust pushes her sideways; both are small, smooth and capped, so a neighbouring lane is never reached. */
+function tickHazards(sim, dt) {
+  if (!sim.hazards) return
+  const H = HAZARD.wind
+  const rush = sim.activePowerUps.rushTimeRemaining > 0
+  // centrifugal drift
+  const kappa = curvatureAtDist(sim.world, sim.dist, sim.endless)
+  sim.drift += (driftTarget(kappa, sim.speed * sim.boost) - sim.drift) * (1 - Math.exp(-dt * HAZARD.drift.ease))
+  // wind: warned for H.warn s, blows for H.blow s, then the next one is drawn
+  const w = sim.wind
+  if (w.t < 0 && sim.time >= w.next) { w.t = 0; w.dir = sim.hz.windRand() < 0.5 ? -1 : 1; w.next = sim.time + nextWindGap(sim.hz.windRand()); emit(sim, 'windWarn') }
+  else if (w.t >= 0) { w.t += dt; if (w.t >= H.warn + H.blow) { w.t = -1 } }
+  let force = 0
+  const blowT = w.t - H.warn
+  if (w.t >= 0 && blowT >= 0 && !rush) { // Glacial Rush ignores the wind
+    force = w.dir * H.force * windEnvelope(blowT / H.blow)
+    if (sim.steerT > 0 && sim.steerDir === -w.dir) force *= H.steered // steering against it takes most of it away
+  }
+  if (sim.steerT > 0) sim.steerT = Math.max(0, sim.steerT - dt)
+  sim.windForce = force
+  sim.windOffset = Math.max(-H.max, Math.min(H.max, sim.windOffset + (force - sim.windOffset * H.relax) * dt))
+  sim.lateral = sim.drift + sim.windOffset
+}
+
 function stepOnce(sim, dt) {
   sim.time += dt
   tickPower(sim, dt)
+  tickHazards(sim, dt)
   sim.speed = Math.min(RUN.maxSpeed, sim.speed + RUN.accel * dt)
   const move = sim.speed * sim.boost * dt // sim.boost is 1 except during Glacial Rush
   sim.dist += move
@@ -453,7 +507,7 @@ function stepOnce(sim, dt) {
     for (let g = gustAt(sim.nextGust, sim.world.gust); g.at <= sim.dist; g = gustAt(sim.nextGust, sim.world.gust)) {
       sim.nextGust++
       const to = sim.lane + g.dir
-      if (to >= 0 && to <= 2) { sim.laneFrom = sim.x; sim.lane = to; sim.laneT = 0; sim.queued = null }
+      if (to >= 0 && to <= 2) { sim.laneFrom = sim.x - sim.lateral; sim.lane = to; sim.laneT = 0; sim.queued = null }
       emit(sim, 'gust')
       sim.tally.lastGust = sim.dist
     }
@@ -473,11 +527,23 @@ function stepOnce(sim, dt) {
     const ahead = o.dist - sim.dist
     if (ahead < -RUN.despawnBehind) { o.active = false; continue }
     if (o.kind === 'wolf') o.x = wolfX(o, ahead) // the collider follows the visible wolf
-    if (hits(sim, o, prev, ahead, ducked)) {
-      if (o.ghost) continue
+    if (o.variant === 'boulder' && !o.landed) { // its shadow shows for HAZARD.boulder.telegraph s, then it lands a little before she reaches it: until then nothing can touch her
+      const B = HAZARD.boulder
+      if (o.tele < 0 && ahead <= sim.speed * sim.boost * (B.telegraph + B.landLead)) { o.tele = 0; emit(sim, 'boulderWarn') }
+      if (o.tele >= 0) {
+        o.tele += dt
+        if (o.tele >= B.telegraph || ahead < 4) { o.landed = true; o.tele = B.telegraph; emit(sim, 'boulderLand'); fx(sim, 'boulder', o.x, 0, ahead) }
+      }
+    }
+    if (o.variant === 'crevasse') { // Glacial Rush lays an icy bridge over a crevasse that is coming up, and it stays
+      if (!o.bridged && sim.activePowerUps.rushTimeRemaining > 0 && ahead <= HAZARD.crevasse.bridgeAhead && ahead > -2) { o.bridged = true; emit(sim, 'bridge'); fx(sim, 'bridge', o.x, 0, ahead) }
+      if (o.bridged && o.bridgeT < 1) o.bridgeT = Math.min(1, o.bridgeT + dt / HAZARD.crevasse.bridgeTime)
+    }
+    if ((o.variant !== 'boulder' || o.landed) && hits(sim, o, prev, ahead, ducked)) {
+      if (o.ghost || o.bridged) continue
       const a = sim.activePowerUps
       if (a.rushTimeRemaining > 0 && o.kind !== 'hole') { // Glacial Rush smashes through: the obstacle is destroyed, the run goes on (a hole is simply glided over)
-        fx(sim, 'smash', o.x, 0.9, ahead, o.kind); emit(sim, 'smash'); o.active = false; continue
+        fx(sim, 'smash', o.x, 0.9, ahead, o.variant ?? o.kind); emit(sim, 'smash'); o.active = false; continue
       }
       if (a.rushTimeRemaining > 0 || sim.invulnTime > 0) { o.passed = true; o.ghost = true; continue } // invulnerable: it touches nothing and counts as neither passed nor a near miss
       if (a.shieldActive) { // the shield takes the hit: it shatters, then half a second of invulnerability
@@ -485,7 +551,7 @@ function stepOnce(sim, dt) {
         emit(sim, 'shieldBreak'); fx(sim, 'shield', sim.x, sim.y + 0.9, 0, 'shield')
         continue
       }
-      sim.phase = 'gameover'; sim.anim = 'hurt'; sim.hit = { id: o.id, kind: o.kind, x: o.x, dist: o.dist }
+      sim.phase = 'gameover'; sim.anim = 'hurt'; sim.hit = { id: o.id, kind: o.kind, variant: o.variant, x: o.x, dist: o.dist }
       sim.hitT = 0; sim.vx = 0
       emit(sim, 'hit')
       return

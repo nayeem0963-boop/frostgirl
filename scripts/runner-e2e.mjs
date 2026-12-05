@@ -44,7 +44,8 @@ async function open(viewport, mobile = false, query = '') {
   return { ctx, page, errors }
 }
 const S = (page, fn, arg) => page.evaluate(fn, arg)
-const sim = (page) => S(page, () => { const s = window.__frostRunner.sim; return { phase: s.phase, x: s.x, y: s.y, lane: s.lane, anim: s.anim, dist: s.dist, speed: s.speed, grounded: s.grounded, duck: s.duck } })
+const sim = (page) => S(page, () => { const s = window.__frostRunner.sim; return { phase: s.phase, x: s.x - s.lateral, lateral: s.lateral, // x is her lane position: the bend's and the wind's small push (s.lateral, 7.4) is reported separately
+     y: s.y, lane: s.lane, anim: s.anim, dist: s.dist, speed: s.speed, grounded: s.grounded, duck: s.duck } })
 const count = (page, k) => S(page, (k) => window.__frostRunner.sim.count[k] ?? 0, k)
 // In-page trigger: fires `cmd` on the first animation frame where the obstacle is closer than `at` metres (frame-accurate even when slow).
 const actAt = (page, kind, cmd, secs) => S(page, ([kind, cmd, secs]) => new Promise((res) => {
@@ -1315,6 +1316,78 @@ if (want('power')) {
   check('when the timers reach 0 the chips disappear and the multiplier resets', (await chips().count()) === 0 && (await pu()).mult === 1)
   check('a new run starts clean (no power-ups carried over)', await (async () => { await page.keyboard.press('r'); await realSleep(600); const q = await pu(); return !q.shieldActive && q.magnetTimeRemaining === 0 && q.rushTimeRemaining === 0 && q.multiplierTimeRemaining === 0 && q.mult === 1 })())
   check('no page errors (power-ups)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
+}
+
+if (want('hazards')) {
+  const { ctx, page, errors } = await open({ width: 420, height: 760 }, false, '&tier=high&world=03&unlock=all')
+  const vis = (name) => S(page, (name) => { const m = window.__frostRunner.debug.scene.getObjectByName(name); return !!m && m.visible && m.count > 0 }, name)
+  const hz = () => S(page, () => { const s = window.__frostRunner.sim; return { phase: s.phase, lane: s.lane, x: s.x, lateral: s.lateral, drift: s.drift, wind: s.wind.t, windForce: s.windForce, shield: s.activePowerUps.shieldActive, hit: s.hit && { kind: s.hit.kind, variant: s.hit.variant } } })
+  const give = (type) => S(page, (type) => { const s = window.__frostRunner.sim; const p = s.powerOrbs.find((q) => !q.active); Object.assign(p, { active: true, taken: false, takenT: 0, type, x: [-2.2, 0, 2.2][s.lane], y: 0.9, dist: s.dist + 0.4, id: 70 + Math.random() }) }, type)
+  const bare = () => S(page, () => { const s = window.__frostRunner.sim; s.powerups = false; s.wind.next = 1e9; for (const p of s.powerOrbs) p.active = false; for (const o of s.orbs) o.active = false })
+  const put = (kind, variant, lane, ahead) => S(page, ([kind, variant, lane, ahead]) => {
+    const s = window.__frostRunner.sim; const o = s.obstacles.find((x) => !x.active)
+    Object.assign(o, { active: true, kind, variant, lane, x: kind === 'wall' ? [-2.2, 0, 2.2][lane] : 0, dist: s.dist + ahead, id: 9100 + Math.floor(Math.random() * 1e6), passed: false, ghost: false, landed: variant !== 'boulder', tele: -1, bridged: false, bridgeT: 0 })
+    return o.id
+  }, [kind, variant, lane, ahead])
+  await page.keyboard.press('Enter'); await sleep(500); await clear(page); await bare()
+
+  // the bend: the camera leans into it (a few degrees), the runner is carried outward, within the safe band
+  await S(page, () => { const s = window.__frostRunner.sim; s.dist = 420; s.speed = 11; s.gen.lastPos = 1e9 }); await sleep(1500)
+  const roll = await S(page, () => window.__frostRunner.debug.camera.rotation.z)
+  const d1 = await hz()
+  check('on the spiral world the camera leans into the bend (a few degrees)', Math.abs(roll) > 0.004 && Math.abs(roll) <= 0.09, // (the camera's own aim adds a little to the 0.05 rad cap)
+     `roll ${roll.toFixed(4)} rad`)
+  check('the bend carries her outward: a small sideways push inside the safe band', Math.abs(d1.drift) > 0.03 && Math.abs(d1.lateral) <= 0.8 && Math.abs(d1.x - ([-2.2, 0, 2.2][d1.lane] + d1.lateral)) < 1e-6, JSON.stringify(d1))
+  await page.screenshot({ path: `${out}/60-spiral-lean.png` })
+
+  // falling ice boulder: the shadow shows and grows, then the boulder lands; it is a high solid box
+  await clear(page); const lane0 = (await hz()).lane
+  await put('wall', 'boulder', lane0, 60)
+  await S(page, () => new Promise((res) => { const t = () => { const o = window.__frostRunner.sim.obstacles.find((q) => q.active && q.variant === 'boulder'); if (!o || o.tele >= 0.5) return res(); requestAnimationFrame(t) }; t() }))
+  check('the boulder\'s shadow is on the trail while it falls (and nothing hit her)', (await S(page, () => { const s = window.__frostRunner.sim; return s.obstacles.some((o) => o.active && o.variant === 'boulder' && o.tele >= 0 && !o.landed) })) && (await hz()).phase === 'running')
+  await page.screenshot({ path: `${out}/61-boulder-falling.png` })
+  await sleep(1100)
+  check('the boulder has landed: drawn, and a warning/landing event was counted', (await vis('hazard-boulders')) && (await count(page, 'boulderLand')) >= 1 && (await count(page, 'boulderWarn')) >= 1)
+  await page.screenshot({ path: `${out}/62-boulder-landed.png` })
+  await page.waitForSelector('[data-screen="gameover"]', { timeout: 20000 })
+  const h1 = await hz()
+  check('running into a landed boulder ends the run', h1.phase === 'gameover' && h1.hit?.variant === 'boulder', JSON.stringify(h1))
+  // Shield absorbs a boulder
+  await page.keyboard.press('r'); await sleep(500); await clear(page); await bare()
+  await give('shield'); await sleep(200)
+  await put('wall', 'boulder', await S(page, () => window.__frostRunner.sim.lane), 45); await sleep(7000)
+  const h2 = await hz()
+  check('a Shield absorbs a boulder: the run goes on and the shield shatters', h2.phase === 'running' && !h2.shield && (await count(page, 'shieldBreak')) === 1, JSON.stringify(h2))
+
+  // crevasse: a gap across the trail; it needs a jump
+  await clear(page); await S(page, () => { const s = window.__frostRunner.sim; s.invulnTime = 0 }); await sleep(300)
+  await put('ridge', 'crevasse', 1, 40)
+  await S(page, () => new Promise((res) => { const t = () => { const s = window.__frostRunner.sim; const o = s.obstacles.find((q) => q.active && q.variant === 'crevasse'); if (!o || o.dist - s.dist < 26) return res(); requestAnimationFrame(t) }; t() }))
+  check('the crevasse is drawn as a gap across the trail', await vis('hazard-chasms'))
+  await page.screenshot({ path: `${out}/63-crevasse.png` })
+  const jumped = await actAt(page, 'ridge', 'jump', 0.28); await sleep(1800)
+  check('a jump clears the crevasse', jumped && (await hz()).phase === 'running')
+  // Glacial Rush: a bridge forms over the crevasse and she glides across
+  await clear(page); await give('rush'); await sleep(250)
+  await put('ridge', 'crevasse', 1, 45)
+  await S(page, () => new Promise((res) => { const t = () => { const o = window.__frostRunner.sim.obstacles.find((q) => q.active && q.variant === 'crevasse'); if (!o || o.bridgeT > 0.6) return res(); requestAnimationFrame(t) }; t() }))
+  check('Glacial Rush lays an ice bridge over the crevasse', await vis('hazard-bridges') && (await count(page, 'bridge')) >= 1)
+  await page.screenshot({ path: `${out}/64-ice-bridge.png` })
+  await sleep(1200)
+  check('she glides over the bridge without a jump', (await hz()).phase === 'running')
+
+  // wind: the arrow cue and the streaks, a push that steering takes away
+  await sleep(4500); await clear(page)
+  await S(page, () => { const s = window.__frostRunner.sim; s.activePowerUps.rushTimeRemaining = 0; s.wind.t = -1; s.wind.dir = 1; s.wind.next = s.time + 0.2 }); await sleep(700)
+  check('a gust is announced: the wind arrow shows (pointing the way it pushes)', (await page.getByTestId('wind-cue').count()) === 1 && (await page.getByTestId('wind-cue').getAttribute('data-dir')) === String(await S(page, () => window.__frostRunner.sim.wind.dir)))
+  await sleep(1300)
+  const w = await hz()
+  check('the gust blows: she is pushed sideways', Math.abs(w.windForce) > 0.3 && Math.sign(w.windForce) === Math.sign(await S(page, () => window.__frostRunner.sim.wind.dir)), JSON.stringify(w))
+  await page.screenshot({ path: `${out}/65-wind.png` })
+  await sleep(2600)
+  check('the gust ends: the arrow goes away', (await page.getByTestId('wind-cue').count()) === 0)
+  check('no page errors (hazards)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
   await ctx.close()
 }
 

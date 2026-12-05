@@ -9,7 +9,7 @@ import { createBot, botStep } from '../src/runner/sim/bot.js'
 import { scatterTrees, TREE_MIN_X } from '../src/runner/scene/scenery.js'
 
 const run = (sim, seconds) => { for (let t = 0; t < seconds; t += 1 / 60) update(sim, 1 / 60) }
-function started(seed = 1) { const s = createSim(seed); startRun(s); return s }
+function started(seed = 1) { const s = createSim(seed); startRun(s, undefined, { hazards: false }); return s } // lane, jump and duck physics are tested on their own: no bend or wind pushing her (tests/hazards.test.js covers those)
 function put(sim, kind, lane, ahead) {
   const o = sim.obstacles.find((x) => !x.active)
   Object.assign(o, { active: true, kind, x: kind === 'wall' ? LANES[lane] : 0, dist: sim.dist + ahead, id: 999 })

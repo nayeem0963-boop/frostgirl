@@ -2,16 +2,20 @@
 //  - a frost glitter that drifts up from standard orbs, and a bigger coloured one from power-up orbs;
 //  - a burst when an orb or power-up is collected, ice shards when the shield breaks, chips when Glacial Rush smashes an obstacle;
 //  - a frost trail behind Aisha during Glacial Rush, and gold motes drawn in toward her during Magnet.
+//  - 7.4: flecks of snow blown sideways across the trail while a wind gust is coming and blowing (not with Reduce motion; fewer on the low tier).
 // The sim queues the bursts (sim.fx); everything else is read from the sim's state. Particles are cosmetic: nothing here feeds back into the sim.
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import { BufferAttribute, BufferGeometry, CanvasTexture, Color, Points, PointsMaterial } from 'three'
 import { POWER_ACCENT, POWER_COLORS } from '../power.js'
+import { HAZARD } from '../config.js'
+import { windPhase } from '../sim/hazards.js'
 
 const N = 260
 const GLITTER = new Color('#4deeea') // the Standard Ice orb's cyan
 const ICE = [new Color('#7fd0ff'), new Color('#bfeaff'), new Color('#4fb8f0')] // shades that still show against bright snow
 const col = (hex) => new Color(hex)
+const WIND_FLECK = new Color('#eaf6ff')
 const BURST = { magnet: '#ffb703', shield: '#48cae4', rush: '#00f5d4', aurora: '#f72585' } // a brighter second colour per type: the shield's own sapphire is too dark to glow
 const rand = (a, b) => a + Math.random() * (b - a)
 
@@ -23,7 +27,7 @@ function softDot() {
   return new CanvasTexture(c)
 }
 
-export function Sparkles({ sim, quality }) {
+export function Sparkles({ sim, quality, reduceMotion }) {
   const { points, geo, mat, st } = useMemo(() => {
     const geo = new BufferGeometry()
     geo.setAttribute('position', new BufferAttribute(new Float32Array(N * 3).fill(0).map((_, i) => (i % 3 === 1 ? -100 : 0)), 3))
@@ -63,6 +67,8 @@ export function Sparkles({ sim, quality }) {
         const c = col(POWER_ACCENT[f.type]); burst(f.x, f.y, z, 20, 4, 0.85, [c, col(BURST[f.type]), GLITTER], { up: 1 })
         for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; emit(f.x, f.y, z, Math.cos(a) * 5, 0.3, Math.sin(a) * 5, 0.6, c) } // a flat ring
       } else if (f.kind === 'shield') burst(f.x, f.y, 0, 34, 6, 0.9, ICE, { grav: 12, up: 1.5 }) // the bubble breaks into ice
+      else if (f.kind === 'boulder') burst(f.x, 0.2, z, 26, 5, 0.8, [...ICE, GLITTER], { grav: 12, up: 1.6 }) // an ice boulder crashes down: a spray of ice and snow
+      else if (f.kind === 'bridge') burst(f.x, 0.3, z, 14, 4, 0.7, [col(POWER_ACCENT.rush), ...ICE], { grav: 4, up: 0.8 }) // the icy bridge forms
       else if (f.kind === 'smash') burst(f.x, f.y, z, 24, 6, 0.7, [...ICE, col(POWER_ACCENT.rush)], { grav: 10, up: 1.2 })
     }
     s.fx.length = 0
@@ -85,6 +91,11 @@ export function Sparkles({ sim, quality }) {
       }
     }
     if (s.phase === 'running') {
+      const ph = windPhase(s.wind) // wind (7.4): snow flecks streaming across the trail from the side the gust comes from
+      if (ph && rate && !reduceMotion?.current) {
+        const k = ph === 'warn' ? 0.3 * (s.wind.t / HAZARD.wind.warn) : 0.4 + 0.6 * Math.min(1, Math.abs(s.windForce) / HAZARD.wind.force)
+        for (let n = 0, want = 60 * k * rate * dt; n < 3 && Math.random() < want / (n + 1); n++) emit(s.x - s.wind.dir * 8 + rand(-1.5, 1.5), rand(0.3, 2.8), rand(-12, 1), s.wind.dir * rand(13, 19), rand(-0.2, 0.3), 0, 0.55, WIND_FLECK)
+      }
       if (a.rushTimeRemaining > 0) for (let k = 0; k < (rate ? 3 : 2); k++) emit(s.x + rand(-0.3, 0.3), s.y + rand(0.05, 0.6), rand(0.1, 0.5), rand(-0.3, 0.3), rand(0, 0.5), rand(1, 3), rand(0.35, 0.6), Math.random() < 0.5 ? col(POWER_COLORS.rush) : col(POWER_ACCENT.rush)) // the frost trail
       if (a.magnetTimeRemaining > 0 && Math.random() < dt * 14 * Math.max(rate, 0.5)) { const ang = Math.random() * Math.PI * 2; emit(s.x + Math.cos(ang) * 1.5, s.y + 0.15, Math.sin(ang) * 1.5, -Math.cos(ang) * 2.6, 0.5, -Math.sin(ang) * 2.6, 0.5, col(POWER_ACCENT.magnet)) } // gold motes drawn in
     }

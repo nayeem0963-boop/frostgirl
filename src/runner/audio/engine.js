@@ -154,6 +154,8 @@ export function createAudio({ AudioContext: Ctor = typeof window !== 'undefined'
       case 'power:magnet': case 'power:shield': case 'power:rush': case 'power:aurora': return play(name, RECIPES[name], { pan: panFor(name, { x: sim.x }), priority: true })
       case 'shieldBreak': case 'smash': return play(name, RECIPES[name], { pan: panFor(name, { x: sim.x }), priority: true })
       case 'powerEnd': return play(name, RECIPES[name], { gain: 0.8 })
+      case 'windWarn': return play(name, RECIPES[name], { pan: panFor('gust', { dir: sim.wind?.dir ?? 0 }) })
+      case 'boulderWarn': case 'boulderLand': case 'bridge': return play(name, RECIPES[name], { pan: panFor(name, { x: sim.x }), priority: name === 'boulderLand' })
       case 'jump': case 'land': case 'duck': case 'nearMiss': case 'start': return play(name, RECIPES[name], { pan: panFor(name, { x: sim.x }) })
       default: return false
     }

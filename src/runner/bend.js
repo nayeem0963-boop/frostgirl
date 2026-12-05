@@ -46,7 +46,7 @@ function gain(c, d) {
   const g = smooth(d / RAMP_IN)
   return c.finish == null ? g : g * smooth((c.finish - d) / RAMP_OUT)
 }
-const curvature = (c, d) => (d <= 0 ? 0 : gain(c, d) * c.turn * (1 + c.wobble * Math.sin(d * OMEGA)))
+export const curvature = (c, d) => (d <= 0 ? 0 : gain(c, d) * c.turn * (1 + c.wobble * Math.sin(d * OMEGA)))
 const grade = (c, d) => (d <= 0 ? 0 : gain(c, d) * (c.rise + c.hills * HILL * Math.cos(d * HILL))) // climb per metre (the rolling hills are the sine's slope)
 
 /**

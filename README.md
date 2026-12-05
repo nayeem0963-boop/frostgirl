@@ -22,6 +22,7 @@ Finishing a world opens the next and earns 1-3 stars (the share of orbs collecte
 once a world is finished it also offers Endless mode. **Auto play** (a watch-only bot) is on the start screen and doubles as the test harness.
 **Power-up orbs** (about one every 220-320 m, rare): Magnet (pulls orbs within 12 m for 8 s), Shield (absorbs one hit), Glacial Rush (4 s, x1.4 speed, smashes obstacles) and Aurora
 Multiplier (orb points x2 for 10 s). They are picked up inside a run and nothing is saved or bought; the stars still count plain orbs. Chips under the progress bar show what is running. See `src/runner/power.js` and Phase 7.3 in docs/FROST.md.
+**Spiral hazards** (Phase 7.4): on the winding trail the bend carries her slightly outward (centrifugal drift) and the camera leans into it; every 15-25 s a **wind gust** pushes her sideways for 2 s (a lane press the other way takes most of it away); some single-lane walls are **falling ice boulders** (a shadow grows for 1.2 s, then it lands) and, on the sharp bends of World 03, some ridges are **crevasses** (a gap across the trail: jump it). Glacial Rush bridges crevasses, smashes boulders and ignores the wind; a Shield absorbs a boulder or a fall once. See `src/runner/sim/hazards.js` and Phase 7.4 in docs/FROST.md.
 Outfits for Aisha (colour variants) unlock from stars and badges. Everything is cosmetic or progress: there is no shop, no purchase and no
 online score.
 
@@ -67,7 +68,7 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
 
 | Script | What it does |
 | --- | --- |
-| `node scripts/runner-e2e.mjs <url>` | browser end-to-end checks of a built, served game (`npm run build && npm run preview`, then the preview address). `ONLY=desktop,phone,auto,level,worlds,select,settings,feel,endless,offline,quality,sound,music,challenge,outfit,entry,spiral,wolf,shard,hole,mist,gust,palace,orbs,power` runs chosen sections. The full run takes about half an hour on a software renderer. |
+| `node scripts/runner-e2e.mjs <url>` | browser end-to-end checks of a built, served game (`npm run build && npm run preview`, then the preview address). `ONLY=desktop,phone,auto,level,worlds,select,settings,feel,endless,offline,quality,sound,music,challenge,outfit,entry,spiral,wolf,shard,hole,mist,gust,palace,orbs,power,hazards` runs chosen sections. The full run takes about half an hour on a software renderer. |
 | `node scripts/runner-perf.mjs <url> --budget [--world=NN]` | draw calls and triangles against the mobile budget (<= 350k triangles, <= 30 draw calls) |
 | `node scripts/net-report.mjs <built-dir> [query]` | bytes over the wire for a first visit, a second visit and an offline reload |
 | `node scripts/difficulty-report.mjs [seeds]` | the Auto play bot over every world and difficulty: density, tightness, finish rate (no browser) |
@@ -87,6 +88,7 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
   `audio/` the synthesized sound, plus settings, progress, challenges, outfits, quality tiers and difficulty.
 - `src/worlds/runnerThemes.js` the data for each world (colours, hazards, pattern weights, finish distance); `src/worlds/config.js` the registry.
 - `src/runner/power.js` the power-up orbs' data and helpers (rules in `sim/sim.js`; drawn by `scene/PowerOrbs.jsx`, `Sparkles.jsx`, `PowerAuras.jsx`; HUD in `PowerHud.jsx`).
+- `src/runner/sim/hazards.js` the spiral hazards' rules (drift, wind, boulders, crevasses; state and stepping in `sim/sim.js`, tuning in `config.js` HAZARD; drawn by `scene/Hazards.jsx`, `Obstacles.jsx` (boulder shadow), `Sparkles.jsx` (wind flecks); HUD arrow in `PowerHud.jsx`).
 - `src/runner/bend.js` the spiral trail's path (pure maths, tested); `src/runner/scene/bendMaterial.js` the vertex shader patch that draws it.
 - `src/expedition/` the earlier expedition prototype. `public/assets/` models (`expedition/*.glb`), world paintings and the orb.
 - `docs/FROST.md` the full design and test record, newest phase first. `docs/PLAN-PHASE-6.md` the upgrade plan and what became of it.

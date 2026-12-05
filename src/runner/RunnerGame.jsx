@@ -24,7 +24,9 @@ import { Orbs } from './scene/Orbs.jsx'
 import { PowerOrbs } from './scene/PowerOrbs.jsx'
 import { Sparkles } from './scene/Sparkles.jsx'
 import { PowerAuras } from './scene/PowerAuras.jsx'
-import { PowerHud } from './PowerHud.jsx'
+import { PowerHud, WindCue } from './PowerHud.jsx'
+import { Hazards } from './scene/Hazards.jsx'
+import { trackRoll, windPhase } from './sim/hazards.js'
 import { powerHud, powerHudKey } from './power.js'
 import { RunnerAisha } from './scene/RunnerAisha.jsx'
 import { createSim, startRun, resetToReady, update, command, aheadOf } from './sim/sim.js'
@@ -37,7 +39,7 @@ import { loadSettings, saveSettings, nextChoice, resolveReducedMotion, showHint,
 import { TIERS, TIER_DATA, FrameMeter, activeTier, loadTier, nextTierDown, saveTier, snowCount, startTier } from './quality.js'
 import { createBot, botStep } from './sim/bot.js'
 import { cameraFor, cameraTarget } from './sim/camera.js'
-import { bendTable, curveFor, lookShift } from './bend.js'
+import { bendTable, curveFor, curvature, lookShift } from './bend.js'
 import { createBend, patchScene } from './scene/bendMaterial.js'
 import './runner.css'
 
@@ -84,12 +86,13 @@ function Shadow({ sim }) {
 }
 
 /** Steps the sim, publishes UI state, and drives the chase camera. */
-function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onPower, onClose, onJump, haptics, reduceMotion, meter, adaptive, onDowngrade, audio, debug }) {
+function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onPower, onWind, onClose, onJump, haptics, reduceMotion, meter, adaptive, onDowngrade, audio, debug }) {
   const gl = useThree((st) => st.gl)
   const scene = useThree((st) => st.scene)
   const cam = useThree((st) => st.camera)
   useEffect(() => { if (debug) { debug.gl = gl; debug.scene = scene; debug.camera = cam } }, [gl, scene, cam, debug])
-  const last = useRef({ phase: '', score: -1, orbs: -1, paused: false, power: '' })
+  const last = useRef({ phase: '', score: -1, orbs: -1, paused: false, power: '', wind: '' })
+  const feel = useRef({ roll: 0, landT: -1 }) // the camera's lean into the bend (smoothed) and the time since a boulder crashed down
   const pos = useRef(new Vector3(0, 2.7, 5.6))
   const look = useRef(new Vector3(0, 0.6, -9))
   const tgt = useMemo(() => ({}), [])
@@ -109,6 +112,7 @@ function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onPower, onClose, o
       buzz(e, { enabled: haptics.current, auto: s.auto })
       audio.event(e, s) // sound: the same events, never in Auto play or when switched off
       if (e === 'nearMiss') onClose()
+      if (e === 'boulderLand') feel.current.landT = 0
       if (e === 'jump' && !s.auto) onJump()
     }
     s.events.length = 0 // keep the queue from growing
@@ -144,7 +148,18 @@ function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onPower, onClose, o
       camera.position.x += Math.sin(s.shieldBreakT * 130) * a
       camera.position.y += Math.cos(s.shieldBreakT * 101) * a * 0.7
     }
+    // a boulder crashing down: a short thud (skipped for reduced motion)
+    const f = feel.current
+    if (f.landT >= 0) {
+      f.landT += dt
+      if (f.landT > 0.2) f.landT = -1
+      else if (!reduceMotion.current) { const a = 0.05 * (1 - f.landT / 0.2); camera.position.y += Math.sin(f.landT * 140) * a; camera.position.x += Math.cos(f.landT * 110) * a * 0.5 }
+    }
     camera.lookAt(look.current)
+    // the camera leans into the bend: a few degrees at most, from the same curvature the trail is drawn with (none with Reduce motion)
+    const kappa = curve.current.c && s.phase === 'running' ? curvature(curve.current.c, s.dist) : 0
+    f.roll += (trackRoll(kappa, s.speed * s.boost, reduceMotion.current) - f.roll) * (first.current ? 1 : 1 - Math.exp(-3 * dt))
+    if (f.roll) camera.rotateZ(-f.roll)
 
     const l = last.current
     if (l.phase !== s.phase || l.paused !== s.paused) { l.phase = s.phase; l.paused = s.paused; onPhase(s.phase, s.paused) }
@@ -153,6 +168,8 @@ function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onPower, onClose, o
     if (s.orbPoints !== l.orbs) { l.orbs = s.orbPoints; onOrbs(s.orbPoints) } // the HUD counter shows orb points (orbs x the Aurora multiplier); the stars use the plain count
     const items = powerHud(s.activePowerUps), pk = powerHudKey(items)
     if (pk !== l.power) { l.power = pk; onPower(items) }
+    const wk = s.phase === 'running' ? `${windPhase(s.wind) ?? ''}${s.wind.dir}` : ''
+    if (wk !== l.wind) { l.wind = wk; onWind(wk && windPhase(s.wind) ? { phase: windPhase(s.wind), dir: s.wind.dir } : null) }
   })
   return null
 }
@@ -229,7 +246,7 @@ function BendPatch({ bend }) {
   return null
 }
 
-function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, onOrbs, onPower, onClose, onJump, haptics, reduceMotion, highContrast, meter, adaptive, onDowngrade, audio, debug }) {
+function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, onOrbs, onPower, onWind, onClose, onJump, haptics, reduceMotion, highContrast, meter, adaptive, onDowngrade, audio, debug }) {
   const t = world.runner // this world's theme: src/worlds/runnerThemes.js (World 01 = the original look)
   return (
     <>
@@ -238,7 +255,7 @@ function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, o
       <hemisphereLight args={[t.light.hemiSky, t.light.hemiGround, t.light.hemiIntensity]} />
       <ambientLight intensity={t.light.ambientIntensity} color={t.light.ambient} />
       <directionalLight position={SUN_POSITION} color={t.light.sun} intensity={t.light.sunIntensity} />
-      <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onPower={onPower} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
+      <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onPower={onPower} onWind={onWind} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
       {t.mist && <MistFog sim={sim} theme={t} />}
       {t.gust && <Gusts sim={sim} gust={t.gust} />}
       <BendPatch bend={bend} />
@@ -254,7 +271,8 @@ function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, o
         <group userData={{ noBend: true }}><RunnerAisha sim={sim} debug={debug} outfit={outfit} /></group>
         <Orbs sim={sim} />
         <PowerOrbs sim={sim} />
-        <Sparkles sim={sim} quality={quality} />
+        <Hazards sim={sim} />
+        <Sparkles sim={sim} quality={quality} reduceMotion={reduceMotion} />
         <group userData={{ noBend: true }}><PowerAuras sim={sim} quality={quality} reduceMotion={reduceMotion} /></group>
         {t.hazards?.wolf && <Wolves sim={sim} />}
         <Ready />
@@ -326,6 +344,7 @@ export default function RunnerGame() {
   const [score, setScore] = useState(0)
   const [orbs, setOrbs] = useState(0)
   const [power, setPower] = useState([]) // running power-ups for the HUD chips (power.js powerHud)
+  const [wind, setWind] = useState(null) // a gust coming or blowing: { phase: 'warn' | 'blow', dir } for the HUD arrow
   const [endless, setEndless] = useState(false) // Endless mode: this world's obstacles with no finish line (opens once the world is finished)
   const endlessRef = useRef(false)
   const [close, setClose] = useState(0) // counts 'Close!' pops (a near miss: an obstacle passed within a hand's width)
@@ -505,11 +524,12 @@ export default function RunnerGame() {
         camera={{ fov: 58, near: 0.1, far: 7000, position: [0, 2.7, 5.6] }}
         gl={glConfig}
       >
-        <Scene sim={sim} bend={bend} quality={quality} world={world} endless={endless} outfit={outfit} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} onPhase={onPhase} onScore={setScore} onOrbs={setOrbs} onPower={setPower} onClose={onClose} onJump={onJump} haptics={hapticsRef} reduceMotion={reduceRef} highContrast={settings.highContrast} debug={debug} />
+        <Scene sim={sim} bend={bend} quality={quality} world={world} endless={endless} outfit={outfit} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} onPhase={onPhase} onScore={setScore} onOrbs={setOrbs} onPower={setPower} onWind={setWind} onClose={onClose} onJump={onJump} haptics={hapticsRef} reduceMotion={reduceRef} highContrast={settings.highContrast} debug={debug} />
       </Canvas>
 
       {close > 0 && phase === 'running' && <span key={close} className="runner-close" aria-hidden="true" data-testid="close-call">Close!</span>}
       {phase === 'running' && <PowerHud items={power} />}
+      {phase === 'running' && wind && <WindCue wind={wind} />}
       <div className="runner-hud" aria-live="polite">
         <span className="runner-score">{score} m</span>
         <span className="runner-orbs" aria-label={`${orbs} orb points`}><i aria-hidden="true" />{orbs}</span>

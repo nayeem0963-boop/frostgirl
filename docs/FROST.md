@@ -1,3 +1,53 @@
+# Frost — Phase 7.4: spiral hazards (centrifugal drift, wind gusts, falling ice boulders, crevasses)
+
+Requested: spiral-mountain physics and a dynamic hazard system, all in the pure fixed-step simulation, deterministic for bot runs. Everything is in the sim; the scene only draws it.
+
+## Where it lives
+- `src/runner/sim/hazards.js` the pure rules (curvature of the world's spiral, drift target, camera roll, wind timing and swell, boulder fall). `sim/sim.js` the state and the stepping (`tickHazards`, `pickVariant`, the boulder / crevasse
+  branches of the collision loop). `config.js` the numbers (`HAZARD`, and the `boulder` / `crevasse` boxes in `OBSTACLES`). `scene/Hazards.jsx` boulders, chasms and the ice bridge; the boulder's shadow is drawn with the other
+  footprints (`Obstacles.jsx`), the wind's snow flecks by the particle system (`Sparkles.jsx`), the wind arrow is `WindCue` in `PowerHud.jsx`, the camera lean is in `Loop` (`RunnerGame.jsx`).
+- State on the sim: `drift`, `windOffset`, `lateral` (= their sum, added to her lane position), `windForce`, `wind {next, t, dir}`, `steerDir/steerT`. Names from the brief: `windForce`, and Glacial Rush / Shield are read from
+  `activePowerUps` (`rushTimeRemaining > 0` is "rushActive", `shieldActive`).
+
+## What I decided, and where it differs from the brief
+- **The spiral is only drawn in this game** (the sim is a straight three-lane track by design: `bend.js` bends the picture). So "path curvature" in the physics is the *same* curve (`hazards.js simCurve`), evaluated at the run
+  distance at full strength: Reduce motion softens the drawing and the camera lean, never the physics, so a bot run and a human run of one seed are identical. No curvature (Worlds 02, 04-07): no drift.
+- **Centrifugal drift:** outward by v^2 x curvature (the centripetal acceleration) x 0.22 m per m/s^2, eased in, capped at 0.25 m. On World 03 it is about 0.1-0.25 m; World 01 (a gentle bend) 0.02-0.06 m. I did not add an
+  "inward" case: a bend only ever pushes outward, and a lane-locked runner is not carried inward by anything.
+- **Camera roll:** into the turn, `curvature x v^2 x 0.045`, capped at 0.05 rad (2.9 degrees), smoothed; none with Reduce motion. Measured in the browser at 420x760 on World 03: about 0.06 rad of camera Euler z (the aim adds a little).
+- **Boulders and crevasses are variants of rows the generator already chose**, not new row kinds. A single-lane wall (from the 4th row on) becomes a boulder 30 % of the time; a ridge row becomes a crevasse 70 % of the time where
+  the bend is at least 0.004 /m (radius 250 m or less: in practice only World 03; World 01 is gentler, the other worlds are straight). Easy / Hard scale the shares like the other hazards (x0.6 / x1.3). Because the variant is only a label, **every row,
+  lane and distance is exactly what the generator produced** (test: identical rows with and without hazards on three worlds and three seeds), every fairness rule still holds, and the pinned World 01 layout test passes unchanged.
+  They draw from their own seeded stream (`sim.hz`, seeded from the run's seed), drawn only for eligible rows, so the same seed gives the same hazards.
+- **Falling ice boulder:** its shadow (a dark disc that grows from a speck to 2.9 m) appears when the row is 2.0 s of running away (15-25 m), the boulder falls for 1.2 s (16 m up, accelerating) and lands about 0.8 s before she reaches it
+  (5-9 m ahead, with an ice burst, a thud and a short camera thump). Until it has landed nothing can touch her. After that it is a solid box 1.7 m wide, 2.6 m high (above a jump's 1.7 m apex): a hit ends the run. It is one lane, like the wall it
+  replaces, so she has 2.0 s in all from first warning to reach another lane (a lane change takes 0.14 s, the generator already guarantees the time for the row). The boulder itself is hard to see while it is high (it is off the top of the
+  screen for most of the fall), so the shadow is what warns.
+- **Crevasse:** a 1.8 m gap across the whole trail (collider `y1 = 0.25 m`: feet below that hit it, so any jump clears it). It is **drawn as a dark chasm laid over the trail** (cracking open between 46 and 34 m ahead), not by cutting the
+  trail mesh: the trail and the snow beside it are two big scrolling textured planes, and cutting a hole through both and showing a void would have cost far more than a decal; I did not do it. Jump window, measured in the unit tests by trying every
+  jump point: 0.21 s at the start speed (7.5 m/s), 0.27 s at 9.5, 0.33 s at the top speed; the Auto play bot's jump point sits inside it at every speed. Running into it ends the run (she "hits" the lip: there is no falling animation).
+- **Glacial Rush:** smashes a boulder (like any wall); **lays an ice bridge** over a crevasse that is within 22 m (grows over 0.25 s, stays; it is not smashed) and glides across it with no jump; **ignores the wind** (the force is 0 while it runs and
+  the offset eases out). It does not cancel the bend's drift.
+- **Shield:** a boulder or a crevasse takes the shield like any other obstacle: the existing shatter, camera shake and 0.5 s invulnerability. One shield, one hit (tested: a second boulder after the grace ends the run).
+- **Wind:** a gust starts every 15-25 s of running (start to start, drawn from its own seeded stream, so it does not depend on what she picks up); 1.0 s of warning (an arrow pill on the HUD pointing the way it pushes and snow flecks streaming
+  across the trail) and then 2.0 s of force with a smooth swell. The force pushes her sideways (up to 0.28 m at the peak); a lane press **against** the wind within 0.6 s (also at the edge lane, where it moves nothing) cuts the force to 25 %. Her
+  push is bounded at 0.55 m. It applies in every world (World 06's lane-shoving aurora gusts are separate and unchanged).
+- **Fairness bound:** the largest possible sideways push (drift 0.25 + wind 0.55 = 0.8 m) is less than the 0.93 m she has to a wall in the next lane (a test pins that), so the push can never hit her by itself; at worst a wall in the next lane
+  is a close call.
+
+## Tests (run here)
+- `npm test`: 249 -> 271 (`tests/hazards.test.js`, 22 tests: the data and boxes; the world's curvature; drift direction, size, cap and easing, none on a straight world; lane glides still settle with the push; the camera roll; wind timing (15-25 s,
+  1 s + 2 s), determinism per seed, the push, steering, Rush ignoring it; boulder telegraph and landing; solid after landing, not before; hit / dodge / jump; Shield and Rush; the crevasse jump window at three speeds; the Rush bridge; same rows with and
+  without hazards; same seed same hazards; which rows become what and where; Easy < Normal; the bot finishes six worlds / difficulties deterministically and an Endless run; the whole-run push stays inside the safe band; sound recipes for the new events).
+  Four older tests changed: three lane/duck physics tests now start the run with `hazards: false` (so no bend pushes her while they measure exact lane positions) and the sound-table test learned the new events.
+- Browser: new `ONLY=hazards` section, 14/14 at 420x760 on World 03 (camera lean; drift; the boulder's shadow, landing and fatal hit; a Shield absorbing a boulder; the crevasse drawn, jumped, and bridged by Rush; the wind arrow, push and end).
+  Stills checked. Regression `ONLY=desktop,phone,auto,orbs,power,spiral` is recorded below.
+- **Draw calls** (software GL, `scripts/runner-perf.mjs --world=03`: 28 calls everything, 25 with shards; and an ad-hoc count of one hazard on a busy phone scene, base 26): a boulder +2, a crevasse +3 (the chasm and the existing jump chevrons), a bridge +1, wind +0
+  (it uses the particle system). A boulder + a crevasse + a bridge together reach 34 (the 30 guideline is passed for a moment). I removed two avoidable calls on the way: the new decals and the existing obstacle footprints are now front-faced only (a transparent
+  double-sided mesh is drawn twice). Triangles stay at 246-249k.
+- **Not verified:** how it feels on a real phone (the wind strength, the drift and the camera lean are my numbers; the lean in particular could bother some people, Reduce motion removes it); whether a 0.21 s jump window at the start speed is comfortable for a
+  first-time player (crevasses only appear on World 03, which is not the first world); frame rates on devices; the sound levels of the four new sounds (estimates, `scripts/audio-report.mjs` not run).
+
 # Frost — Phase 7.3: power-up orbs, a richer orb, grouped Settings and the outfit picker
 
 Requested as one change: expand the orb system with four power-ups (Magnet, Shield, Glacial Rush, Aurora Multiplier), their effects and a HUD. The outfit picker, the

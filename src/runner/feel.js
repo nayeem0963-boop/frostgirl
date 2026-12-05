@@ -12,6 +12,8 @@ export const HAPTIC_PATTERNS = {
   'power:magnet': [10, 30, 10], 'power:shield': [10, 30, 10], 'power:rush': [10, 30, 20], 'power:aurora': [10, 30, 10], // a power-up pickup: a double tap, a little longer for the rush
   shieldBreak: [30, 20, 50], // the shield took a hit
   smash: 20, // Glacial Rush went through an obstacle
+  boulderLand: [25, 20, 40], // an ice boulder crashed onto the trail
+  windWarn: 12, // a gust is coming
 }
 
 /** The pattern for a sim event, or null when it has none. */
