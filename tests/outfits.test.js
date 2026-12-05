@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OUTFITS, DEFAULT_OUTFIT, outfitById, earned, badgeCount, isOutfitUnlocked, unlockedOutfits, usableOutfit, nextOutfit, nextLocked } from '../src/runner/outfits.js'
+import { OUTFITS, DEFAULT_OUTFIT, outfitById, earned, badgeCount, isOutfitUnlocked, unlockedOutfits, usableOutfit, nextOutfit, nextLocked, describeOutfits, outfitSwatch } from '../src/runner/outfits.js'
 import { emptyProgress, recordRun, totalStars } from '../src/runner/progress.js'
 import { sanitize, loadSettings, saveSettings, DEFAULT_SETTINGS } from '../src/runner/settings.js'
 
@@ -60,4 +60,15 @@ test('the chosen outfit is saved with the settings; junk values fall back to the
   const mem = new Map(); const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
   saveSettings({ ...DEFAULT_SETTINGS, outfit: 'aurora' }, st); assert.equal(loadSettings(st).outfit, 'aurora')
   assert.equal(sanitize({ outfit: 42 }).outfit, 'frost'); assert.equal(sanitize({ outfit: 'Bad Value!' }).outfit, 'frost'); assert.equal(sanitize({ outfit: '' }).outfit, 'frost')
+})
+
+test('the picker data: open, worn and what is still needed, with a distinct swatch per outfit', () => {
+  const d = describeOutfits('frost', withStars(2))
+  assert.equal(d.length, OUTFITS.length)
+  assert.deepEqual(d.map((o) => o.open), [true, false, false, false, false])
+  assert.equal(d[0].current, true); assert.equal(d[1].current, false)
+  assert.equal(d[1].need, '6★ (you have 2)'); assert.equal(d[3].need, '1 challenge badge (you have 0)')
+  assert.equal(new Set(d.map((o) => o.swatch)).size, OUTFITS.length)
+  assert.ok(describeOutfits('gold', emptyProgress(), true).every((o) => o.open))
+  assert.match(outfitSwatch(OUTFITS[0]), /^hsl\(\d+ /)
 })

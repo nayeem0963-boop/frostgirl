@@ -44,3 +44,18 @@ export function nextLocked(progress, unlockAll = false) {
   const text = o.need.stars !== undefined ? `${o.need.stars}★ (you have ${e.stars})` : `${o.need.badges} challenge badge${o.need.badges === 1 ? '' : 's'} (you have ${e.badges})`
   return { outfit: o, text }
 }
+
+/** A CSS colour for an outfit's swatch: the blue of her accents (about 209 degrees) turned by the outfit's hue, as the shader does. */
+export const outfitSwatch = (outfit) => `hsl(${Math.round((209 + outfit.hue * 360 + 360) % 360)} 78% 56%)`
+
+/** One entry per outfit for the picker: whether it is open, worn, and what it still needs ("6★ (you have 2)"). */
+export function describeOutfits(currentId, progress, unlockAll = false) {
+  const e = earned(progress)
+  return OUTFITS.map((o) => {
+    const open = isOutfitUnlocked(o, progress, unlockAll)
+    const parts = []
+    if (o.need.stars !== undefined) parts.push(`${o.need.stars}★ (you have ${e.stars})`)
+    if (o.need.badges !== undefined) parts.push(`${o.need.badges} challenge badge${o.need.badges === 1 ? '' : 's'} (you have ${e.badges})`)
+    return { outfit: o, open, current: o.id === currentId, swatch: outfitSwatch(o), need: parts.join(' + ') }
+  })
+}

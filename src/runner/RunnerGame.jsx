@@ -27,7 +27,7 @@ import { attachInput } from './sim/input.js'
 import { buzz, hapticsSupported } from './feel.js'
 import { createAudio } from './audio/engine.js'
 import { CHALLENGES, evaluateChallenge, progressLabel } from './challenges.js'
-import { nextLocked, nextOutfit, usableOutfit } from './outfits.js'
+import { describeOutfits, nextLocked, usableOutfit } from './outfits.js'
 import { loadSettings, saveSettings, nextChoice, resolveReducedMotion, showHint, showButtons } from './settings.js'
 import { TIERS, TIER_DATA, FrameMeter, activeTier, loadTier, nextTierDown, saveTier, snowCount, startTier } from './quality.js'
 import { createBot, botStep } from './sim/bot.js'
@@ -428,7 +428,7 @@ export default function RunnerGame() {
         onKey: (e) => {
           const s = sim.current
           if (s.auto && e.code === 'Escape') { if (!e.repeat) exitAuto(); return true } // Esc leaves Auto play
-          if (s.phase === 'ready' && (screenRef.current === 'worlds' || screenRef.current === 'settings')) { if (e.code === 'Escape' && !e.repeat) setScreen('start'); return e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' } // the world list is a menu: Esc closes it; Enter/Space never start a run behind it
+          if (s.phase === 'ready' && (screenRef.current === 'worlds' || screenRef.current === 'settings' || screenRef.current === 'outfits')) { if (e.code === 'Escape' && !e.repeat) setScreen(screenRef.current === 'outfits' ? 'settings' : 'start'); return e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' } // the world list is a menu: Esc closes it; Enter/Space never start a run behind it
           if (e.code === 'KeyM') { if (!e.repeat) change({ sound: !soundRef.current }); return true } // M mutes / unmutes
           if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) togglePause(); return true }
           if (s.auto) return false // watch-only: every other key is ignored by command()
@@ -554,7 +554,7 @@ export default function RunnerGame() {
             {hapticsSupported() && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.haptics} onClick={() => change({ haptics: !settings.haptics })}>Vibration: {settings.haptics ? 'on' : 'off'}</button></li>}
             {audio.supported && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.music} data-testid="music-switch" onClick={() => change({ music: !settings.music })}>Music: {settings.music ? 'on' : 'off'}</button></li>}
             {audio.supported && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.sound} data-testid="sound-switch" onClick={() => change({ sound: !settings.sound })}>Sound: {settings.sound ? 'on' : 'off'}</button></li>}
-            <li><button className="runner-btn runner-btn-alt" data-testid="outfit" onClick={() => change({ outfit: nextOutfit(outfit.id, progress, unlockAll).id })} title={nextLocked(progress, unlockAll) ? `Next outfit: ${nextLocked(progress, unlockAll).outfit.name} at ${nextLocked(progress, unlockAll).text}` : 'All outfits unlocked'}>Outfit: {outfit.name}{nextLocked(progress, unlockAll) ? ` · next: ${nextLocked(progress, unlockAll).text.replace(/ \(you have \d+\)/, '')}` : ''}</button></li>
+            <li><button className="runner-btn runner-btn-alt" data-testid="outfit" onClick={() => setScreen('outfits')} title={nextLocked(progress, unlockAll) ? `Next outfit: ${nextLocked(progress, unlockAll).outfit.name} at ${nextLocked(progress, unlockAll).text}` : 'All outfits unlocked'}>Outfit: {outfit.name}{nextLocked(progress, unlockAll) ? ` · next: ${nextLocked(progress, unlockAll).text.replace(/ \(you have \d+\)/, '')}` : ''}</button></li>
             <li><button className="runner-btn runner-btn-alt" data-testid="difficulty" onClick={() => change({ difficulty: nextChoice('difficulty', settings.difficulty) })}>Difficulty: {settings.difficulty}</button></li>
             <li><button className="runner-btn runner-btn-alt" onClick={() => change({ motion: nextChoice('motion', settings.motion) })}>Reduce motion: {settings.motion}</button></li>
             <li><button className="runner-btn runner-btn-alt" onClick={() => change({ quality: nextChoice('quality', settings.quality) })}>Graphics: {settings.quality}{settings.quality === 'auto' ? ` (${quality})` : ''}</button></li>
@@ -563,6 +563,28 @@ export default function RunnerGame() {
             <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.highContrast} onClick={() => change({ highContrast: !settings.highContrast })}>High-contrast obstacles: {settings.highContrast ? 'on' : 'off'}</button></li>
           </ul>
           <button className="runner-btn" onClick={() => setScreen('start')} autoFocus>Back</button>
+        </div>
+      )}
+
+      {loaded && phase === 'ready' && screen === 'outfits' && (
+        <div className="runner-screen runner-outfits" data-screen="outfits">
+          <h2>Outfit</h2>
+          <p className="runner-hint">Cosmetic only · same speed and size for every outfit</p>
+          <ul className="runner-outfit-list">
+            {describeOutfits(outfit.id, progress, unlockAll).map((o) => (
+              <li key={o.outfit.id}>
+                <button
+                  className={`runner-outfit${o.current ? ' current' : ''}${o.open ? '' : ' locked'}`} data-outfit={o.outfit.id} data-testid={`outfit-${o.outfit.id}`}
+                  disabled={!o.open} aria-pressed={o.current} onClick={() => change({ outfit: o.outfit.id })}
+                >
+                  <i className="runner-swatch" style={{ background: o.swatch }} aria-hidden="true" />
+                  <span className="runner-outfit-name">{o.outfit.name}</span>
+                  <span className="runner-outfit-meta">{o.current ? '✓ Wearing' : o.open ? 'Tap to wear' : `🔒 ${o.need}`}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button className="runner-btn" onClick={() => setScreen('settings')} autoFocus>Done</button>
         </div>
       )}
 

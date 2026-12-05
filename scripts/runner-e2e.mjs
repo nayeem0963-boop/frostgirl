@@ -1220,7 +1220,8 @@ if (want('outfit')) {
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
     check('a fresh save offers only Frost and names the next outfit and what it needs', /^Outfit: Frost · next: 6★$/.test(await page.getByTestId('outfit').innerText()), await page.getByTestId('outfit').innerText())
     await page.getByTestId('outfit').click(); await sleep(150)
-    check('with one open outfit the button stays on Frost', /^Outfit: Frost/.test(await page.getByTestId('outfit').innerText()))
+    check('the picker lists all five; only Frost is open and worn, the rest are locked with their needs', (await page.locator('[data-screen="outfits"] .runner-outfit').count()) === 5 && await page.getByTestId('outfit-frost').isEnabled() && await page.getByTestId('outfit-ember').isDisabled() && /6★/.test(await page.getByTestId('outfit-ember').innerText()) && /Wearing/.test(await page.getByTestId('outfit-frost').innerText()))
+    await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
     await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
     check('the original look patches no material (renders exactly as before)', (await patched(page)).length === 0)
     const frost = await colourCounts(page)
@@ -1232,6 +1233,8 @@ if (want('outfit')) {
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
     check('6 stars open Ember (the next one is named: 12 stars)', /^Outfit: Frost · next: 12★$/.test(await page.getByTestId('outfit').innerText()), await page.getByTestId('outfit').innerText())
     await page.getByTestId('outfit').click(); await sleep(250)
+    await page.getByTestId('outfit-ember').click(); await sleep(250)
+    await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
     check('the button now shows Ember and is saved', /^Outfit: Ember/.test(await page.getByTestId('outfit').innerText()) && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).outfit === 'ember')
     await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
     check('Ember patches her materials with its hue', (await patched(page)).length > 0 && (await patched(page)).every((h) => Math.abs(h - 0.4) < 1e-9), JSON.stringify(await patched(page)))
@@ -1249,8 +1252,10 @@ if (want('outfit')) {
   { const { ctx, page } = await openWith({}, '&unlock=all')
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
     const seen = []
-    for (let i = 0; i < 6; i++) { seen.push((await page.getByTestId('outfit').innerText()).replace(/^Outfit: /, '').split(' ·')[0]); await page.getByTestId('outfit').click(); await sleep(120) }
-    check('?unlock=all cycles through all five outfits and wraps', JSON.stringify(seen) === JSON.stringify(['Frost', 'Ember', 'Aurora', 'Twilight', 'Gold', 'Frost']), JSON.stringify(seen))
+    await page.getByTestId('outfit').click(); await sleep(150)
+    for (const id of ['frost', 'ember', 'aurora', 'twilight', 'gold']) { await page.getByTestId(`outfit-${id}`).click(); await sleep(120); seen.push(await page.locator('.runner-outfit.current').getAttribute('data-outfit')) }
+    check('?unlock=all lets every one of the five outfits be picked', JSON.stringify(seen) === JSON.stringify(['frost', 'ember', 'aurora', 'twilight', 'gold']), JSON.stringify(seen))
+    await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
     check('and names nothing as locked', !/next:/.test(await page.getByTestId('outfit').innerText()))
     await ctx.close() }
 }

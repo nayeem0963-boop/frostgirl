@@ -172,3 +172,21 @@
 .runner-key:active { background: rgba(60, 120, 200, 0.75); }
 .runner-key:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 @media (max-height: 520px) { .runner-pad-act { flex-direction: row-reverse; } .runner-key { min-height: 46px; min-width: 70px; padding: 6px 10px; } }
+
+/* outfit picker: the panel sits at the top so the live Aisha stays visible below it; a tap changes her colours at once */
+.runner-outfits { justify-content: flex-start; padding-top: max(46px, calc(env(safe-area-inset-top) + 36px)); gap: 6px; background: linear-gradient(rgba(10, 25, 55, 0.82), rgba(10, 25, 55, 0.6) 55%, rgba(10, 25, 55, 0) 62%); }
+.runner-outfits h2 { font-size: clamp(24px, 6vw, 34px); }
+.runner-outfit-list { list-style: none; margin: 2px 0; padding: 0; width: min(420px, 92vw); display: grid; gap: 5px; }
+.runner-outfit {
+  width: 100%; min-height: 46px; padding: 6px 14px; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 12px; text-align: left;
+  color: #eaf6ff; font: inherit; border: 2px solid rgba(234, 246, 255, 0.55); border-radius: 16px; background: rgba(10, 30, 65, 0.6); cursor: pointer;
+}
+.runner-outfit.current { border-color: #8fe3ff; box-shadow: 0 0 0 2px rgba(143, 227, 255, 0.45); }
+.runner-outfit.locked { cursor: not-allowed; opacity: 0.7; }
+.runner-outfit.locked .runner-swatch { filter: grayscale(0.9) brightness(0.7); }
+.runner-outfit:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.runner-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 6px rgba(0, 10, 30, 0.6); }
+.runner-outfit-name { font-size: 16px; font-weight: 700; }
+.runner-outfit-meta { font-size: 13px; opacity: 0.95; text-align: right; }
+.runner-outfits .runner-btn { min-height: 44px; padding: 8px 28px; font-size: 17px; }
+@media (max-height: 460px) { .runner-outfit-list { grid-template-columns: 1fr 1fr; width: min(720px, 94vw); } .runner-outfits { background: rgba(10, 25, 55, 0.7); } }
