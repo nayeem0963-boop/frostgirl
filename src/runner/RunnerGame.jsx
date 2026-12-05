@@ -27,7 +27,7 @@ import { attachInput } from './sim/input.js'
 import { buzz, hapticsSupported } from './feel.js'
 import { createAudio } from './audio/engine.js'
 import { CHALLENGES, evaluateChallenge, progressLabel } from './challenges.js'
-import { describeOutfits, nextLocked, usableOutfit } from './outfits.js'
+import { describeOutfits, nextLocked, newlyUnlocked, outfitSwatch, usableOutfit } from './outfits.js'
 import { loadSettings, saveSettings, nextChoice, resolveReducedMotion, showHint, showButtons } from './settings.js'
 import { TIERS, TIER_DATA, FrameMeter, activeTier, loadTier, nextTierDown, saveTier, snowCount, startTier } from './quality.js'
 import { createBot, botStep } from './sim/bot.js'
@@ -261,6 +261,34 @@ const PAD = [ // on-screen buttons: lane changes on one side, jump and slide on 
   { side: 'act', keys: [{ cmd: 'jump', label: 'JUMP', aria: 'Jump' }, { cmd: 'duck', label: 'SLIDE', aria: 'Slide' }] },
 ]
 
+/** Settings rows: a switch row (on/off) and a choice row (tap to cycle, or to open a screen). Both are whole-row buttons, 46 px tall. */
+function SwitchRow({ label, on, onChange, testid }) {
+  return (
+    <li><button className="runner-row" role="switch" aria-checked={on} data-testid={testid} onClick={onChange}>
+      <span className="runner-row-label">{label}</span><span className="runner-switch" aria-hidden="true" />
+    </button></li>
+  )
+}
+function ChoiceRow({ label, value, onClick, testid, title, lead }) {
+  return (
+    <li><button className="runner-row" data-testid={testid} title={title} onClick={onClick}>
+      <span className="runner-row-label">{label}</span>
+      <span className="runner-row-value">{lead}{value}<b aria-hidden="true">›</b></span>
+    </button></li>
+  )
+}
+
+/** End-of-run notice: an outfit just opened. Shows its swatch and a Wear button (it is only worn if the player taps it). */
+function NewOutfit({ outfits, wear }) {
+  return outfits.map((o) => (
+    <p key={o.id} className="runner-newoutfit" role="status" data-testid="new-outfit">
+      <i className="runner-swatch" style={{ background: outfitSwatch(o) }} aria-hidden="true" />
+      <span>New outfit: <b>{o.name}</b></span>
+      <button className="runner-wear" onClick={() => wear(o.id)}>Wear</button>
+    </p>
+  ))
+}
+
 function Stars({ n, big }) {
   return (
     <span className={big ? 'stars stars-big' : 'stars'} aria-hidden="true">
@@ -409,14 +437,15 @@ export default function RunnerGame() {
       hitAt.current = performance.now()
       const prevEndless = progressRef.current.worlds[world.id]?.bestEndless ?? 0
       const ch = s.endless ? null : evaluateChallenge(world.id, { completed: done, endless: false, orbs: s.orbCount, seen: s.orbsSeen, tally: s.tally })
+      const newOutfitsOf = (sm, dn, c) => { const before = progressRef.current; const after = sm.endless ? recordEndless(before, world.id, { distance: sm.dist }) : recordRun(before, world.id, { distance: sm.dist, orbs: sm.orbCount, completed: dn, stars: sm.stars, challenge: c?.done === true }); return newlyUnlocked(before, after, unlockAll) }
       const chNew = !!ch?.done && !progressRef.current.worlds[world.id]?.challenge
-      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew })
+      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew, newOutfits: newOutfitsOf(s, done, ch) })
       setProgress((prev) => { const next = s.endless ? recordEndless(prev, world.id, { distance: s.dist }) : recordRun(prev, world.id, { distance: s.dist, orbs: s.orbCount, completed: done, stars: s.stars, challenge: ch?.done === true }); saveProgress(next); return next })
       overTimer.current = setTimeout(() => setShowOver(true), done ? DONE_DELAY : OVER_DELAY) // let the impact / the celebration play out first
     } else {
       setShowOver(false)
     }
-  }, [startAuto, world.id])
+  }, [startAuto, world.id, unlockAll])
   useEffect(() => () => { clearTimeout(overTimer.current); clearTimeout(autoTimer.current) }, [])
 
   useEffect(() => {
@@ -548,20 +577,35 @@ export default function RunnerGame() {
       )}
 
       {loaded && phase === 'ready' && screen === 'settings' && (
-        <div className="runner-screen" data-screen="settings">
+        <div className="runner-screen runner-settings-screen" data-screen="settings">
           <h2>Settings</h2>
-          <ul className="runner-settings">
-            {hapticsSupported() && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.haptics} onClick={() => change({ haptics: !settings.haptics })}>Vibration: {settings.haptics ? 'on' : 'off'}</button></li>}
-            {audio.supported && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.music} data-testid="music-switch" onClick={() => change({ music: !settings.music })}>Music: {settings.music ? 'on' : 'off'}</button></li>}
-            {audio.supported && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.sound} data-testid="sound-switch" onClick={() => change({ sound: !settings.sound })}>Sound: {settings.sound ? 'on' : 'off'}</button></li>}
-            <li><button className="runner-btn runner-btn-alt" data-testid="outfit" onClick={() => setScreen('outfits')} title={nextLocked(progress, unlockAll) ? `Next outfit: ${nextLocked(progress, unlockAll).outfit.name} at ${nextLocked(progress, unlockAll).text}` : 'All outfits unlocked'}>Outfit: {outfit.name}{nextLocked(progress, unlockAll) ? ` · next: ${nextLocked(progress, unlockAll).text.replace(/ \(you have \d+\)/, '')}` : ''}</button></li>
-            <li><button className="runner-btn runner-btn-alt" data-testid="difficulty" onClick={() => change({ difficulty: nextChoice('difficulty', settings.difficulty) })}>Difficulty: {settings.difficulty}</button></li>
-            <li><button className="runner-btn runner-btn-alt" onClick={() => change({ motion: nextChoice('motion', settings.motion) })}>Reduce motion: {settings.motion}</button></li>
-            <li><button className="runner-btn runner-btn-alt" onClick={() => change({ quality: nextChoice('quality', settings.quality) })}>Graphics: {settings.quality}{settings.quality === 'auto' ? ` (${quality})` : ''}</button></li>
-            <li><button className="runner-btn runner-btn-alt" data-testid="buttons-setting" onClick={() => change({ buttons: nextChoice('buttons', settings.buttons) })}>On-screen buttons: {settings.buttons}{settings.buttons === 'auto' ? ` (${showButtons(settings, COARSE_POINTER) ? 'on' : 'off'})` : ''}</button></li>
-            <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.leftHanded} onClick={() => change({ leftHanded: !settings.leftHanded })}>Left-handed layout: {settings.leftHanded ? 'on' : 'off'}</button></li>
-            <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.highContrast} onClick={() => change({ highContrast: !settings.highContrast })}>High-contrast obstacles: {settings.highContrast ? 'on' : 'off'}</button></li>
-          </ul>
+          <div className="runner-sgroups">
+            <section className="runner-sgroup" aria-label="Audio and feel">
+              <h3>Audio &amp; feel</h3>
+              <ul className="runner-settings">
+                {hapticsSupported() && <SwitchRow label="Vibration" on={settings.haptics} onChange={() => change({ haptics: !settings.haptics })} testid="haptics-switch" />}
+                {audio.supported && <SwitchRow label="Music" on={settings.music} onChange={() => change({ music: !settings.music })} testid="music-switch" />}
+                {audio.supported && <SwitchRow label="Sound" on={settings.sound} onChange={() => change({ sound: !settings.sound })} testid="sound-switch" />}
+              </ul>
+            </section>
+            <section className="runner-sgroup" aria-label="Play">
+              <h3>Play</h3>
+              <ul className="runner-settings">
+                <ChoiceRow label="Outfit" value={outfit.name} testid="outfit" lead={<i className="runner-swatch runner-swatch-sm" style={{ background: outfitSwatch(outfit) }} aria-hidden="true" />} onClick={() => setScreen('outfits')} title={nextLocked(progress, unlockAll) ? `Next outfit: ${nextLocked(progress, unlockAll).outfit.name} at ${nextLocked(progress, unlockAll).text}` : 'All outfits unlocked'} />
+                <ChoiceRow label="Difficulty" value={settings.difficulty} testid="difficulty" onClick={() => change({ difficulty: nextChoice('difficulty', settings.difficulty) })} />
+                <ChoiceRow label="Graphics" value={`${settings.quality}${settings.quality === 'auto' ? ` (${quality})` : ''}`} testid="graphics-setting" onClick={() => change({ quality: nextChoice('quality', settings.quality) })} />
+              </ul>
+            </section>
+            <section className="runner-sgroup" aria-label="Accessibility and controls">
+              <h3>Accessibility &amp; controls</h3>
+              <ul className="runner-settings">
+                <ChoiceRow label="Reduce motion" value={settings.motion} testid="motion-setting" onClick={() => change({ motion: nextChoice('motion', settings.motion) })} />
+                <ChoiceRow label="On-screen buttons" value={`${settings.buttons}${settings.buttons === 'auto' ? ` (${showButtons(settings, COARSE_POINTER) ? 'on' : 'off'})` : ''}`} testid="buttons-setting" onClick={() => change({ buttons: nextChoice('buttons', settings.buttons) })} />
+                <SwitchRow label="Left-handed layout" on={settings.leftHanded} onChange={() => change({ leftHanded: !settings.leftHanded })} testid="lefthanded-switch" />
+                <SwitchRow label="High-contrast obstacles" on={settings.highContrast} onChange={() => change({ highContrast: !settings.highContrast })} testid="contrast-switch" />
+              </ul>
+            </section>
+          </div>
           <button className="runner-btn" onClick={() => setScreen('start')} autoFocus>Back</button>
         </div>
       )}
@@ -609,6 +653,7 @@ export default function RunnerGame() {
           <p className="runner-tag">{outcome.endless ? 'Endless run' : `of ${finish} m · ${Math.floor((outcome.distance / finish) * 100)}%`}</p>
           <p className="runner-orbs-final"><i aria-hidden="true" />{outcome.orbs} {outcome.orbs === 1 ? 'orb' : 'orbs'}{!outcome.endless && saved.bestOrbs > 0 && outcome.orbs >= saved.bestOrbs ? ' · best!' : ''}</p>
           <p className="runner-tag">{outcome.endless ? (outcome.newBest ? 'New best!' : `Best ${saved.bestEndless ?? 0} m`) : (saved.best > 0 && outcome.distance >= saved.best ? 'New best!' : `Best ${saved.best} m`)}</p>
+          {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}
           <button className="runner-btn" onClick={start} autoFocus>Restart</button>
           <button className="runner-btn runner-btn-alt runner-menu" onClick={toMenu}>Menu</button>
           <p className="runner-hint">Enter · Space · R</p>
@@ -622,6 +667,7 @@ export default function RunnerGame() {
           <p className="runner-orbs-final"><i aria-hidden="true" />{outcome.orbs} / {outcome.seen} orbs</p>
           <p className="runner-tag">{outcome.distance} m · best {saved.stars}★</p>
           {outcome.challenge && <p className="runner-tag runner-challenge" data-testid="challenge-result" data-done={outcome.challenge.done}>{outcome.challenge.done ? '◆' : '◇'} {outcome.challenge.text} · {outcome.challenge.done ? (outcome.challengeNew ? 'done!' : 'done') : progressLabel(outcome.challenge)}</p>}
+          {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}
           <button className="runner-btn" onClick={startLevel} autoFocus>Play again</button>
           <button className="runner-btn runner-btn-alt runner-menu" onClick={toMenu}>Menu</button>
           {nextWorldId(world.id, worldIds) && <button className="runner-btn runner-btn-alt runner-next" onClick={() => selectWorld(nextWorldId(world.id, worldIds))}>Next world</button>}

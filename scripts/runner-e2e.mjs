@@ -799,7 +799,7 @@ if (want('feel')) {
     return { ctx, page, errors }
   })()
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
-  check('Settings offers a Vibration switch (device reports support)', (await page.getByRole('switch', { name: /Vibration: on/ }).count()) === 1)
+  check('Settings offers a Vibration switch (device reports support)', (await page.getByRole('switch', { name: /Vibration/ }).getAttribute('aria-checked')) === 'true')
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.keyboard.press('Enter'); await sleep(400); await clear(page)
   // a wall just beside her (0.12 m of clearance): a near miss, no crash, "Close!" and a short pulse
@@ -824,13 +824,13 @@ if (want('feel')) {
   await page.goto(`${base}/?game=frost&debug`); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
   await page.getByRole('switch', { name: /Vibration/ }).click()
-  check('the Vibration switch turns off and the choice is saved', (await page.getByRole('switch', { name: /Vibration: off/ }).count()) === 1 && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).haptics === false)
+  check('the Vibration switch turns off and the choice is saved', (await page.getByRole('switch', { name: /Vibration/ }).getAttribute('aria-checked')) === 'false' && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).haptics === false)
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.keyboard.press('Enter'); await sleep(400); await clear(page); await place(page, 'wall', 1, 8); await sleep(1500)
   check('with vibration off a hit makes no vibration', (await S(page, () => window.__buzz.length)) === 0)
   await page.reload(); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(500)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
-  check('the choice survives a reload', (await page.getByRole('switch', { name: /Vibration: off/ }).count()) === 1)
+  check('the choice survives a reload', (await page.getByRole('switch', { name: /Vibration/ }).getAttribute('aria-checked')) === 'false')
   await page.getByRole('switch', { name: /Vibration/ }).click() // back on, so the next check is about Auto play only
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.getByRole('button', { name: 'Auto play' }).click(); await sleep(400)
@@ -870,7 +870,7 @@ if (want('settings')) {
   check('every settings button is inside the viewport (800x450)', btns.length >= 5 && btns.every((b) => b.top >= 0 && b.bottom <= 450 && b.left >= 0 && b.right <= 800), JSON.stringify(btns.map((b) => [b.t, Math.round(b.bottom)])))
   await page.getByRole('button', { name: /Reduce motion/ }).click()
   check('Reduce motion cycles auto -> on and sets the in-game switch', (await stored()).motion === 'on' && (await attr('data-reduce-motion')) === 'true')
-  check('Difficulty starts on normal', (await page.getByTestId('difficulty').innerText()) === 'Difficulty: normal')
+  check('Difficulty starts on normal', /^Difficulty\s+normal/.test(await page.getByTestId('difficulty').innerText()))
   await page.getByTestId('difficulty').click()
   check('Difficulty cycles normal -> hard and is saved', (await stored()).difficulty === 'hard')
   await page.getByRole('button', { name: /Graphics/ }).click()
@@ -1080,7 +1080,7 @@ if (want('sound')) {
   check('Web Audio is available in this browser', (await st()).supported)
   check('no audio context before the first tap or key press', (await st()).started === false)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
-  check('Settings offers a Sound switch (on by default)', (await page.getByTestId('sound-switch').innerText()) === 'Sound: on')
+  check('Settings offers a Sound switch (on by default)', (await page.getByTestId('sound-switch').getAttribute('aria-checked')) === 'true')
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   check('the tap on a button unlocked audio (a user gesture)', (await st()).started === true)
   await page.keyboard.press('Enter'); await sleep(1500); await clear(page)
@@ -1218,7 +1218,7 @@ if (want('outfit')) {
   // 1. a fresh save: only the original outfit, which draws with no patched materials at all
   { const { ctx, page, errors } = await openWith({})
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
-    check('a fresh save offers only Frost and names the next outfit and what it needs', /^Outfit: Frost · next: 6★$/.test(await page.getByTestId('outfit').innerText()), await page.getByTestId('outfit').innerText())
+    check('a fresh save offers only Frost and names the next outfit and what it needs', /^Outfit\s+Frost/.test(await page.getByTestId('outfit').innerText()) && /6★/.test(await page.getByTestId('outfit').getAttribute('title')), await page.getByTestId('outfit').getAttribute('title'))
     await page.getByTestId('outfit').click(); await sleep(150)
     check('the picker lists all five; only Frost is open and worn, the rest are locked with their needs', (await page.locator('[data-screen="outfits"] .runner-outfit').count()) === 5 && await page.getByTestId('outfit-frost').isEnabled() && await page.getByTestId('outfit-ember').isDisabled() && /6★/.test(await page.getByTestId('outfit-ember').innerText()) && /Wearing/.test(await page.getByTestId('outfit-frost').innerText()))
     await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
@@ -1231,11 +1231,11 @@ if (want('outfit')) {
   // 2. six stars unlock Ember: pick it, it is saved, drawn, and the colours really move
   { const { ctx, page, errors } = await openWith({ 'frost-runner-progress-v1': seedProgress })
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
-    check('6 stars open Ember (the next one is named: 12 stars)', /^Outfit: Frost · next: 12★$/.test(await page.getByTestId('outfit').innerText()), await page.getByTestId('outfit').innerText())
+    check('6 stars open Ember (the next one is named: 12 stars)', /^Outfit\s+Frost/.test(await page.getByTestId('outfit').innerText()) && /12★/.test(await page.getByTestId('outfit').getAttribute('title')), await page.getByTestId('outfit').getAttribute('title'))
     await page.getByTestId('outfit').click(); await sleep(250)
     await page.getByTestId('outfit-ember').click(); await sleep(250)
     await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
-    check('the button now shows Ember and is saved', /^Outfit: Ember/.test(await page.getByTestId('outfit').innerText()) && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).outfit === 'ember')
+    check('the button now shows Ember and is saved', /^Outfit\s+Ember/.test(await page.getByTestId('outfit').innerText()) && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).outfit === 'ember')
     await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
     check('Ember patches her materials with its hue', (await patched(page)).length > 0 && (await patched(page)).every((h) => Math.abs(h - 0.4) < 1e-9), JSON.stringify(await patched(page)))
     const ember = await colourCounts(page)
@@ -1247,7 +1247,7 @@ if (want('outfit')) {
   // 3. a locked outfit saved earlier falls back to the original; ?unlock=all opens everything
   { const { ctx, page } = await openWith({ 'frost-runner-settings-v1': JSON.stringify({ outfit: 'gold' }) })
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
-    check('a saved outfit that is still locked is drawn as Frost', /^Outfit: Frost/.test(await page.getByTestId('outfit').innerText()) && (await patched(page)).length === 0)
+    check('a saved outfit that is still locked is drawn as Frost', /^Outfit\s+Frost/.test(await page.getByTestId('outfit').innerText()) && (await patched(page)).length === 0)
     await ctx.close() }
   { const { ctx, page } = await openWith({}, '&unlock=all')
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
@@ -1256,7 +1256,7 @@ if (want('outfit')) {
     for (const id of ['frost', 'ember', 'aurora', 'twilight', 'gold']) { await page.getByTestId(`outfit-${id}`).click(); await sleep(120); seen.push(await page.locator('.runner-outfit.current').getAttribute('data-outfit')) }
     check('?unlock=all lets every one of the five outfits be picked', JSON.stringify(seen) === JSON.stringify(['frost', 'ember', 'aurora', 'twilight', 'gold']), JSON.stringify(seen))
     await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
-    check('and names nothing as locked', !/next:/.test(await page.getByTestId('outfit').innerText()))
+    check('and names nothing as locked', /All outfits unlocked/.test(await page.getByTestId('outfit').getAttribute('title')))
     await ctx.close() }
 }
 
@@ -1267,7 +1267,7 @@ if (want('music')) {
   const waitBars = async (n, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if ((await m()).bars >= n) return true; await realSleep(200) } return false }
   check('no music before the first tap or key press', (await m()).bars === 0)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(300)
-  check('Settings has a Music switch, on by default', (await page.getByTestId('music-switch').innerText()) === 'Music: on')
+  check('Settings has a Music switch, on by default', (await page.getByTestId('music-switch').getAttribute('aria-checked')) === 'true')
   check('the first tap unlocked audio and the calm music began on the start screen', await waitBars(1) && (await m()).notes > 3, JSON.stringify(await m()))
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.keyboard.press('Enter'); await sleep(600); await clear(page)
@@ -1286,7 +1286,7 @@ if (want('music')) {
   await S(page, () => window.__frostRunner.reset()); await sleep(500)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
   await page.getByTestId('music-switch').click(); await sleep(250)
-  check('the Music switch turns off and is saved', (await page.getByTestId('music-switch').innerText()) === 'Music: off' && (await stored()).music === false)
+  check('the Music switch turns off and is saved', (await page.getByTestId('music-switch').getAttribute('aria-checked')) === 'false' && (await stored()).music === false)
   const b2 = (await m()).bars
   await sleep(5000)
   check('with Music off no further bars are scheduled', (await m()).bars === b2, `${b2} -> ${(await m()).bars}`)

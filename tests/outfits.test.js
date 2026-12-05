@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OUTFITS, DEFAULT_OUTFIT, outfitById, earned, badgeCount, isOutfitUnlocked, unlockedOutfits, usableOutfit, nextOutfit, nextLocked, describeOutfits, outfitSwatch } from '../src/runner/outfits.js'
+import { OUTFITS, DEFAULT_OUTFIT, outfitById, earned, badgeCount, isOutfitUnlocked, unlockedOutfits, usableOutfit, nextOutfit, nextLocked, describeOutfits, outfitSwatch, newlyUnlocked } from '../src/runner/outfits.js'
 import { emptyProgress, recordRun, totalStars } from '../src/runner/progress.js'
 import { sanitize, loadSettings, saveSettings, DEFAULT_SETTINGS } from '../src/runner/settings.js'
 
@@ -71,4 +71,11 @@ test('the picker data: open, worn and what is still needed, with a distinct swat
   assert.equal(new Set(d.map((o) => o.swatch)).size, OUTFITS.length)
   assert.ok(describeOutfits('gold', emptyProgress(), true).every((o) => o.open))
   assert.match(outfitSwatch(OUTFITS[0]), /^hsl\(\d+ /)
+})
+
+test('newlyUnlocked lists exactly the outfits a run opened', () => {
+  assert.deepEqual(newlyUnlocked(withStars(5), withStars(6)).map((o) => o.id), ['ember'])
+  assert.deepEqual(newlyUnlocked(withStars(5), withStars(12)).map((o) => o.id), ['ember', 'aurora'])
+  assert.deepEqual(newlyUnlocked(withStars(6), withStars(6)), [])
+  assert.deepEqual(newlyUnlocked(withStars(5), withStars(12), true), [], 'with ?unlock=all nothing is new')
 })

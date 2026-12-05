@@ -59,3 +59,6 @@ export function describeOutfits(currentId, progress, unlockAll = false) {
     return { outfit: o, open, current: o.id === currentId, swatch: outfitSwatch(o), need: parts.join(' + ') }
   })
 }
+
+/** Outfits that opened between two saves (before a run and after it), for the "new outfit" notice at the end of a run. */
+export const newlyUnlocked = (before, after, unlockAll = false) => (unlockAll ? [] : OUTFITS.filter((o) => !isOutfitUnlocked(o, before) && isOutfitUnlocked(o, after)))
