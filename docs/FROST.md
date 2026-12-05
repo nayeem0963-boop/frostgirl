@@ -1,3 +1,26 @@
+# Frost — Phase 7.5: dynamic weather and lighting (day, dusk, twilight, aurora, snow squalls)
+
+Requested: the run moves from day into twilight with aurora skies and weather-driven snow, state in the sim, interpolated in the render layer, Reduce motion respected, no change to movement, obstacle layout or power-up timers.
+
+## Where it lives
+- `src/runner/sim/weather.js` pure rules; `sim/sim.js` holds `lightingT` (0..1), `lightingPhase`, `weatherType`, `weatherTimer`, `squall`, `auroraIntensity` and steps them after the hazards (`stepWeather`). Its own seeded stream (`wx.rand`, salt in `WEATHER`), so obstacle layout, power-ups and hazards are unchanged.
+- `scene/Weather.jsx` (`WeatherRig` eases scene fog, background, sky uniforms, hemisphere/ambient/directional lights and the backdrop tint in `useFrame`; `WeatherSnow` is the single pooled Points, replacing the old snowfall), `scene/Aurora.jsx` (one mesh, hidden at zero), `Sky.jsx` / `Backdrop.jsx` take a `rig`, `runnerThemes.js` has an `aurora` base level per world.
+
+## Decisions
+- Cycle: a level is day for its first 18%, twilight from 80% (smooth S between); Endless is a triangle wave over 3600 m each way. Palette: day -> dusk -> twilight, world colours blended 65% toward generic dusk/twilight palettes so every world stays itself.
+- Squalls: first at 30-50 s, then every 35-60 s, 8-12 s long, eased in and out; more, bigger, faster flakes and the fog far plane closes by up to 25% (never under 160 m).
+- Aurora: target = max(world base, 0.65 x twilight ramp), +0.35 while `scoreMultiplier > 1`; eased 0.8/s. Pure presentation, the multiplier's timer and scoring are untouched.
+- Readability: lights never fall below 70% of the day budget (test + e2e), fog colour follows the sky so the horizon stays clean.
+- Reduce motion: light change capped at 60% and slower easing, squalls x0.4, snow fall/drift x0.45, density x0.6, aurora x0.6 and static.
+- No per-frame allocations: preallocated colours blended in place, `setDrawRange` for density, shared geometry/material.
+
+## Measured / checked
+- `npm test` 280/280 (9 new in `tests/weather.test.js`: determinism, layout unaffected, smoothness, light budget, squall schedule).
+- e2e `ONLY=weather` 8/8 (day -> dusk -> twilight values, aurora visible, squall flakes/fog, new run eases back, Reduce motion calmer).
+
+## Not verified
+Feel and readability on real phones, frame rate on real devices (the aurora adds one draw call while visible; checked only on a software renderer), colours on different displays.
+
 # Frost — Phase 7.4: spiral hazards (centrifugal drift, wind gusts, falling ice boulders, crevasses)
 
 Requested: spiral-mountain physics and a dynamic hazard system, all in the pure fixed-step simulation, deterministic for bot runs. Everything is in the sim; the scene only draws it.

@@ -9,6 +9,7 @@ import { nextPattern, sig, openLanes } from './patterns.js'
 import { themeFor } from '../../worlds/runnerThemes.js'
 import { POWER, freshPower, pickType, nextPowerGap } from '../power.js'
 import { curvatureAtDist, driftTarget, freshWind, nextWindGap, windEnvelope } from './hazards.js'
+import { WEATHER, freshWeather, stepWeather } from './weather.js'
 
 export const STEP = 1 / 120
 export const POOL = 24
@@ -99,6 +100,11 @@ export function createSim(seed = 1, world = themeFor('01')) {
     windForce: 0, // the sideways force on her right now (+ = right), after steering and Glacial Rush
     windOffset: 0, drift: 0, lateral: 0, // metres: the wind's push, the bend's push, and their sum (added to her lane position)
     steerDir: 0, steerT: 0, // the last lane press and how long it still counts as steering
+    // weather and lighting (7.5, weather.js): cosmetic state the renderer eases toward; its own seeded stream, nothing here touches gameplay
+    wx: { rand: mulberry32((seed ^ WEATHER.seedSalt) >>> 0) },
+    lightingT: 0, lightingPhase: 'day', // 0 (Alpine day) .. 1 (twilight) by distance, and its name
+    weatherType: 'snow', weatherTimer: 40, squall: 0, // 'snow' | 'squall', seconds until it changes, how heavy it is right now (eased 0..1)
+    auroraIntensity: 0, // 0..1: the northern lights in the sky
   }
 }
 
@@ -126,6 +132,8 @@ export function startRun(sim, seed = sim.seed + 1, { auto = false, difficulty = 
   sim.activePowerUps = freshPower(); sim.scoreMultiplier = 1; sim.orbPoints = 0; sim.powerCount = 0; sim.invulnTime = 0; sim.boost = 1; sim.shieldBreakT = -1; sim.fx.length = 0
   sim.hz = { rand: mulberry32((seed ^ HAZARD.seedSalt) >>> 0), windRand: mulberry32((seed ^ HAZARD.seedSalt ^ 0x51ed270b) >>> 0) }
   sim.wind = freshWind(sim.hz.windRand); sim.windForce = 0; sim.windOffset = 0; sim.drift = 0; sim.lateral = 0; sim.steerDir = 0; sim.steerT = 0
+  sim.wx = { rand: mulberry32((seed ^ WEATHER.seedSalt) >>> 0) }
+  Object.assign(sim, { lightingT: 0, lightingPhase: 'day', squall: 0, auroraIntensity: 0, weatherType: 'snow' }); sim.weatherTimer = freshWeather(sim.wx.rand).timer
   sim.orbCount = 0; sim.orbsSeen = 0; sim.stars = 0; sim.doneT = 0; sim.mist = 0; sim.vision = 1e9; sim.nextGust = 0
   sim.tally = { passed: {}, close: {}, closeInMist: 0, closeAfterGust: 0, holesJumped: 0, lastGust: -1e9 }
   sim.events.length = 0
@@ -498,6 +506,7 @@ function stepOnce(sim, dt) {
   sim.time += dt
   tickPower(sim, dt)
   tickHazards(sim, dt)
+  stepWeather(sim, sim.wx.rand, dt)
   sim.speed = Math.min(RUN.maxSpeed, sim.speed + RUN.accel * dt)
   const move = sim.speed * sim.boost * dt // sim.boost is 1 except during Glacial Rush
   sim.dist += move

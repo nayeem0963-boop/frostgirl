@@ -6,7 +6,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { ACESFilmicToneMapping, Color, PointsMaterial, BufferAttribute, BufferGeometry, CanvasTexture, SRGBColorSpace, Vector3 } from 'three'
 import { Sky } from '../expedition/scene/Sky.jsx'
 import { MountainMassif, preloadMassif } from '../expedition/scene/Distant.jsx'
-import { Snowfall } from '../expedition/scene/Atmosphere.jsx'
+import { WeatherRig, WeatherSnow, createAtmosphere } from './scene/Weather.jsx'
+import { Aurora } from './scene/Aurora.jsx'
 import { Ground } from './scene/Ground.jsx'
 import { Backdrop } from './scene/Backdrop.jsx'
 import { FinishGate } from './scene/FinishGate.jsx'
@@ -225,14 +226,14 @@ function HitBurst({ sim }) {
 }
 
 /** World 05: the fog closes in and takes a lilac tint while a bank of dream mist passes (sim.mist, see sim/mist.js). */
-function MistFog({ sim, theme }) {
-  const colors = useMemo(() => ({ base: new Color(theme.fog.color), mist: new Color(theme.mist.color ?? theme.fog.color) }), [theme])
+function MistFog({ sim, theme, rig }) { // (the fog it starts from is the one the weather rig left this frame: rig.fog, see scene/Weather.jsx)
+  const colors = useMemo(() => ({ mist: new Color(theme.mist.color ?? theme.fog.color) }), [theme])
   useFrame(({ scene }) => {
     const t = sim.current.mist
-    const r = fogAt(t, theme.fog, theme.mist)
+    const r = fogAt(t, rig.fog, theme.mist)
     if (!scene.fog) return
     scene.fog.near = r.near; scene.fog.far = r.far
-    scene.fog.color.copy(colors.base).lerp(colors.mist, t * 0.7)
+    scene.fog.color.copy(rig.fog.color).lerp(colors.mist, t * 0.7)
     if (scene.background?.isColor) scene.background.copy(scene.fog.color)
   })
   return null
@@ -248,24 +249,27 @@ function BendPatch({ bend }) {
 
 function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, onOrbs, onPower, onWind, onClose, onJump, haptics, reduceMotion, highContrast, meter, adaptive, onDowngrade, audio, debug }) {
   const t = world.runner // this world's theme: src/worlds/runnerThemes.js (World 01 = the original look)
+  const rig = useMemo(() => createAtmosphere(), []) // what the weather rig fills in each frame: the sky's uniforms, the painted horizon, the fog
+  const lights = { hemi: useRef(), amb: useRef(), sun: useRef() }
   return (
     <>
       <color attach="background" args={[t.fog.color]} />
       <fog attach="fog" args={[t.fog.color, t.fog.near, t.fog.far]} />
-      <hemisphereLight args={[t.light.hemiSky, t.light.hemiGround, t.light.hemiIntensity]} />
-      <ambientLight intensity={t.light.ambientIntensity} color={t.light.ambient} />
-      <directionalLight position={SUN_POSITION} color={t.light.sun} intensity={t.light.sunIntensity} />
+      <hemisphereLight ref={lights.hemi} args={[t.light.hemiSky, t.light.hemiGround, t.light.hemiIntensity]} />
+      <ambientLight ref={lights.amb} intensity={t.light.ambientIntensity} color={t.light.ambient} />
+      <directionalLight ref={lights.sun} position={SUN_POSITION} color={t.light.sun} intensity={t.light.sunIntensity} />
       <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onPower={onPower} onWind={onWind} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
-      {t.mist && <MistFog sim={sim} theme={t} />}
+      <WeatherRig sim={sim} theme={t} rig={rig} lights={lights} reduceMotion={reduceMotion} />
+      {t.mist && <MistFog sim={sim} theme={t} rig={rig} />}
       {t.gust && <Gusts sim={sim} gust={t.gust} />}
       <BendPatch bend={bend} />
-      <group userData={{ noBend: true }}><Sky colors={t.sky} /></group>
+      <group userData={{ noBend: true }}><Sky colors={t.sky} rig={rig} /><Aurora sim={sim} reduceMotion={reduceMotion} /></group>
       <Ground sim={sim} theme={t} />
       <Obstacles sim={sim} highContrast={highContrast} />
       {!endless && <FinishGate sim={sim} />}
       <group userData={{ noBend: true }}><Shadow sim={sim} /></group>
       <HitBurst sim={sim} />
-      <group userData={{ noBend: true }}><Snowfall count={snowCount(t, quality)} paused={false} color={t.snow.color} /></group>
+      <group userData={{ noBend: true }}><WeatherSnow sim={sim} count={snowCount(t, quality)} color={t.snow.color} reduceMotion={reduceMotion} /></group>
       <Suspense fallback={null}>
         <RunnerForest sim={sim} quality={quality} slope={slopeFor(t)} />
         <group userData={{ noBend: true }}><RunnerAisha sim={sim} debug={debug} outfit={outfit} /></group>
@@ -278,7 +282,7 @@ function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, o
         <Ready />
       </Suspense>
       <Suspense fallback={null}>
-        <group userData={{ noBend: true }}>{t.backdrop ? <Backdrop url={world.background} crop={t.backdrop.crop} sim={t.mist ? sim : null} /> : <MountainMassif world={FLAT_WORLD} />}</group>
+        <group userData={{ noBend: true }}>{t.backdrop ? <Backdrop url={world.background} crop={t.backdrop.crop} sim={t.mist ? sim : null} rig={rig} /> : <MountainMassif world={FLAT_WORLD} />}</group>
       </Suspense>
     </>
   )

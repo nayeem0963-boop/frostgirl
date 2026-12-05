@@ -644,7 +644,8 @@ if (want('mist')) {
   await page.screenshot({ path: `${out}/25-mist-wall-16m.png` })
   await goTo(page, 340); await sleep(500)
   const after = await fog(page)
-  check('after the bank the air clears again', after.mist === 0 && after.far === 520, JSON.stringify(after))
+  check('after the bank the air clears again', after.mist === 0 && after.far > 505 && after.far <= 520, // (a hair under 520: the first minutes of the day-to-dusk light change already thin the far plane by a little)
+     JSON.stringify(after))
   await goTo(page, 1700); await sleep(500)
   check('the approach to the finish line is clear', (await fog(page)).mist === 0)
   check('no page errors (mist)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
@@ -1389,6 +1390,49 @@ if (want('hazards')) {
   check('the gust ends: the arrow goes away', (await page.getByTestId('wind-cue').count()) === 0)
   check('no page errors (hazards)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
   await ctx.close()
+}
+
+if (want('weather')) {
+  const grab = (page) => S(page, () => {
+    const s = window.__frostRunner.sim, sc = window.__frostRunner.debug.scene
+    let hemi, sun, snow, aurora; sc.traverse((o) => { if (o.isHemisphereLight) hemi = o; if (o.isDirectionalLight) sun = o; if (o.name === 'weather-snow') snow = o; if (o.name === 'aurora') aurora = o })
+    return { phase: s.lightingPhase, night: s.lightingT, weather: s.weatherType, squall: s.squall, aurora: s.auroraIntensity, fog: [sc.fog.near, sc.fog.far], fogHex: sc.fog.color.getHexString(), bg: sc.background.getHexString(),
+      light: hemi.intensity + sun.intensity * 0.6, hemi: hemi.color.getHexString(), auroraVisible: !!aurora && aurora.visible, flakes: snow.geometry.drawRange.count, size: snow.material.size }
+  })
+  const setPhase = (page, frac, squall) => S(page, ([frac, squall]) => { const s = window.__frostRunner.sim; for (const o of s.obstacles) o.active = false; s.gen.lastPos = 1e9; s.powerups = false; s.hazards = false; s.dist = s.world.finishDistance * frac; s.weatherType = squall ? 'squall' : 'snow'; s.weatherTimer = 600; if (!squall) s.squall = 0 }, [frac, squall])
+  const { ctx, page, errors } = await open({ width: 420, height: 760 }, false, '&tier=high&world=01')
+  await page.keyboard.press('Enter'); await sleep(600); await setPhase(page, 0.02, false); await sleep(1500)
+  const day = await grab(page)
+  check('a run starts in Alpine day with light snow and no aurora', day.phase === 'day' && day.weather === 'snow' && !day.auroraVisible && day.fog[1] > 500, JSON.stringify(day))
+  await setPhase(page, 0.45, false); await sleep(3500)
+  const dusk = await grab(page)
+  check('dusk: the sky and fog colours have moved (smoothly, not snapped)', dusk.phase === 'dusk' && dusk.fogHex !== day.fogHex && dusk.fog[1] < day.fog[1] && dusk.fog[1] > 400, JSON.stringify([day.fogHex, dusk.fogHex, dusk.fog]))
+  await page.screenshot({ path: `${out}/70-weather-dusk.png` })
+  await setPhase(page, 0.92, false); await sleep(6000)
+  const tw = await grab(page)
+  check('twilight: cooler colours, the aurora is up, and the light stays above 70% of the day\'s', tw.phase === 'twilight' && tw.hemi !== day.hemi && tw.auroraVisible && tw.light >= day.light * 0.7, JSON.stringify(tw))
+  await page.screenshot({ path: `${out}/71-weather-twilight.png` })
+  await setPhase(page, 0.92, true); await sleep(5000)
+  const sq = await grab(page)
+  check('a squall: more flakes, bigger flakes, the fog closes in a little but stays above 160 m', sq.weather === 'squall' && sq.flakes > tw.flakes && sq.size > tw.size && sq.fog[1] < tw.fog[1] && sq.fog[1] >= 160, JSON.stringify([tw.flakes, sq.flakes, tw.fog, sq.fog]))
+  await page.screenshot({ path: `${out}/72-weather-squall.png` })
+  await S(page, () => { const s = window.__frostRunner.sim; s.scoreMultiplier = 2; s.dist = 10; s.lightingT = 0 }); await sleep(100)
+  await page.click('[data-testid=restart-btn]'); await sleep(3500)
+  const back = await grab(page)
+  check('a new run eases back to day (no snap) and clears the squall', back.phase === 'day' && back.squall < 0.01 && !back.auroraVisible, JSON.stringify(back))
+  check('no page errors (weather)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
+  // Reduce motion: fewer, slower flakes in a squall, the light stops at 60% of the way, the aurora is dimmer and holds still
+  const ctx2 = await browser.newContext({ viewport: { width: 420, height: 760 }, deviceScaleFactor: 1 })
+  await ctx2.addInitScript(() => localStorage.setItem('frost-runner-settings-v1', JSON.stringify({ motion: 'on' })))
+  const p2 = await ctx2.newPage(); const e2 = []; p2.on('pageerror', (e) => e2.push(e.message))
+  await p2.goto(`${base}/?game=frost&debug&tier=high&world=01`); await p2.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800); active = p2
+  await p2.keyboard.press('Enter'); await sleep(600); await setPhase(p2, 0.92, true); await sleep(7000)
+  const rm = await grab(p2)
+  const rmAur = await S(p2, () => { const m = window.__frostRunner.debug.scene.getObjectByName('aurora'); return m.material.uniforms.uTime.value })
+  check('Reduce motion: a squall is calmer (fewer flakes than a normal squall), the light stops short of full twilight, the aurora holds still', rm.flakes < sq.flakes && rm.light > tw.light && rmAur === 0, JSON.stringify([rm.flakes, sq.flakes, rm.light, tw.light, rmAur]))
+  check('no page errors (weather, reduced motion)', e2.length === 0, e2.slice(0, 2).join(' | '))
+  await ctx2.close()
 }
 
 if (want('music')) {

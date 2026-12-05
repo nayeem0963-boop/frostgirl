@@ -21,6 +21,7 @@ const WORLD_1 = {
   backdrop: null,
   spiral: null, // the trail curves like a spiral up the mountain: { turn, wobble, rise, hills } (see runner/bend.js); null = straight
   hazards: {},
+  aurora: 0, // the northern lights always glowing in the sky, 0..1 (7.5; the sky gets them in the twilight anyway)
   gust: null, // World 06: { startAt, period, jitter } (see sim/gust.js)
   mist: null, // World 05: { startAt, period, length, ramp, near, far, color } (see sim/mist.js)
   patternWeights: {},
@@ -105,6 +106,7 @@ export const runnerThemes = {
     trail: { base: '#c6d0f0', speck: [130, 145, 205], shade: [100, 115, 200], divider: [70, 95, 210], rail: [55, 80, 205] },
     backdrop: { crop: 0.42 },
     hazards: { gust: true }, // aurora gusts shove Aisha one lane at marked lines
+    aurora: 0.4,
     gust: { startAt: 150, period: 200, jitter: 40 }, // gust 0 near 150-190 m, then every ~200 m; the last well before the finish
     patternWeights: { zigzag: 1.6, slalom: 1.2 },
     finishDistance: 1900,
@@ -119,6 +121,7 @@ export const runnerThemes = {
     trail: { base: '#d9e5f6', speck: [165, 185, 225], shade: [140, 165, 215], divider: [105, 140, 210], rail: [90, 125, 205] },
     backdrop: { crop: 0.42 },
     // The finale: every signature hazard of Worlds 02-06 at once, each less often than in its own world
+    aurora: 0.3,
     hazards: { wolf: true, shard: true, hole: true, gust: true, mist: true },
     gust: { startAt: 200, period: 260, jitter: 40 }, // gusts every ~260 m
     mist: { startAt: 900, period: 700, length: 110, ramp: 30, near: 10, far: 50, color: '#fff3dc' }, // two short banks (900-1010, 1600-1710 m); the last 290 m are clear
