@@ -37,6 +37,8 @@ export const OBSTACLES = {
   arch: { halfW: LANE_WIDTH * 1.5, halfD: 0.4, y0: 1.4, y1: 2.8 }, // all lanes, overhead: duck (head top ducked 1.2 m)
   hole: { halfW: 0.9, halfD: 0.8, y0: -10, y1: 0.25 }, // World 04: a hole in the ice, one lane wide, 1.6 m long: hits a runner whose feet are below 0.25 m, so a jump clears it (or switch lanes)
   shard: { halfW: 0.75, halfD: 0.5, y0: 0, y1: 2.0 }, // World 03: a fallen crystal spire, one lane, 2 m high (above a jump's 1.7 m apex): switch lanes
+  boulder: { halfW: 0.85, halfD: 0.8, y0: 0, y1: 2.6 }, // 7.4: a fallen ice boulder, one lane, 2.6 m high (above a jump's apex): a wall that lands from the sky, see HAZARD
+  crevasse: { halfW: 3.6, halfD: 0.9, y0: -10, y1: 0.25 }, // 7.4: a gap across the whole trail, 1.8 m long: a jump clears it (like the ice hole, but in every lane)
   wolf: { halfW: 0.5, halfD: 0.6, y0: 0, y1: 1.0 }, // World 02: one lane, 1 m high: switch lanes or jump it (wolf.glb is scaled to 0.8 = 1.3 m)
 }
 
@@ -93,3 +95,18 @@ export const GUST = { pre: 3, post: 16, warn: 80, glide: 1 }
 // Near miss (cosmetic feedback only: it never changes scoring or collisions): an obstacle that passed Aisha with less than this
 // many metres of clearance, sideways or above/below, without touching her.
 export const NEAR_MISS = 0.3
+
+// 7.4 Spiral hazards. They are a layer on top of the obstacle generator: they only change which rows are *drawn and tested* as a boulder
+// (a single-lane wall that lands from the sky) or a crevasse (a ridge row that is a gap in the trail on a sharp bend). Every position,
+// lane and gap stays the one the generator chose, so every fairness rule already holds. They draw from their own random stream.
+export const HAZARD = {
+  seedSalt: 0x7f4a7c15,
+  // Falling ice boulder: the shadow shows (and grows) for `telegraph` s before it lands, and it lands `landLead` s of running before Aisha reaches its row.
+  boulder: { share: 0.3, fromRow: 4, telegraph: 1.2, landLead: 0.8, height: 16 },
+  // Crevasse: only where the trail bends at least this sharply (1/m: 0.004 is a radius of 250 m), on that share of ridge rows.
+  crevasse: { share: 0.7, minCurvature: 0.004, fromRow: 3, bridgeAhead: 22, bridgeTime: 0.25 },
+  // Centrifugal drift: on a bend she is carried outward by v^2 x curvature (the centripetal acceleration), eased, capped so a lane neighbour is never reached.
+  drift: { gain: 0.22, max: 0.25, ease: 4 }, // metres per (m/s^2); cap in metres; per second
+  // Wind: one gust every 15-25 s of running, felt for `blow` s, announced `warn` s before. It pushes sideways; steering against it (a lane press the other way, within `steerWindow`) takes most of it away.
+  wind: { every: [15, 25], first: 12, warn: 1.0, blow: 2.0, force: 1.4, max: 0.55, relax: 5, steered: 0.25, steerWindow: 0.6 },
+}

@@ -3,7 +3,7 @@
 // the width and faded into the sky above and the fog below. World 1 keeps the 3D mountain massif and never mounts this.
 import { useTexture } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { CanvasTexture, ClampToEdgeWrapping, MirroredRepeatWrapping, SRGBColorSpace } from 'three'
 
 const DISTANCE = 520
@@ -20,7 +20,7 @@ function fadeTexture() {
   return t
 }
 
-export function Backdrop({ url, crop = 0.42, sim = null }) {
+export function Backdrop({ url, crop = 0.42, sim = null, rig = null }) { // `rig.backdrop` receives the material, so the evening light can tint the painting (scene/Weather.jsx)
   const painting = useTexture(url)
   const { map, fade, width, repeat } = useMemo(() => {
     const map = painting.clone()
@@ -36,6 +36,7 @@ export function Backdrop({ url, crop = 0.42, sim = null }) {
   }, [painting, crop])
   void repeat
   const matRef = useRef()
+  useEffect(() => { if (rig) rig.backdrop = matRef.current }, [rig])
   useFrame(() => { if (sim && matRef.current) matRef.current.opacity = 0.95 * (1 - 0.8 * sim.current.mist) }) // the painting fades into the mist (World 05)
   return (
     <mesh position={[0, HEIGHT / 2 - 6, -DISTANCE]} frustumCulled={false} renderOrder={-1}>

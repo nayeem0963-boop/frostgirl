@@ -44,7 +44,8 @@ async function open(viewport, mobile = false, query = '') {
   return { ctx, page, errors }
 }
 const S = (page, fn, arg) => page.evaluate(fn, arg)
-const sim = (page) => S(page, () => { const s = window.__frostRunner.sim; return { phase: s.phase, x: s.x, y: s.y, lane: s.lane, anim: s.anim, dist: s.dist, speed: s.speed, grounded: s.grounded, duck: s.duck } })
+const sim = (page) => S(page, () => { const s = window.__frostRunner.sim; return { phase: s.phase, x: s.x - s.lateral, lateral: s.lateral, // x is her lane position: the bend's and the wind's small push (s.lateral, 7.4) is reported separately
+     y: s.y, lane: s.lane, anim: s.anim, dist: s.dist, speed: s.speed, grounded: s.grounded, duck: s.duck } })
 const count = (page, k) => S(page, (k) => window.__frostRunner.sim.count[k] ?? 0, k)
 // In-page trigger: fires `cmd` on the first animation frame where the obstacle is closer than `at` metres (frame-accurate even when slow).
 const actAt = (page, kind, cmd, secs) => S(page, ([kind, cmd, secs]) => new Promise((res) => {
@@ -61,7 +62,7 @@ const clear = (page) => S(page, () => { const s = window.__frostRunner.sim; for 
 const place = (page, kind, lane, ahead) => S(page, ([kind, lane, ahead]) => {
   const s = window.__frostRunner.sim
   const o = s.obstacles.find((x) => !x.active)
-  Object.assign(o, { active: true, kind, x: kind === 'wall' ? [-2.2, 0, 2.2][lane] : 0, dist: s.dist + ahead, id: 9000 })
+  Object.assign(o, { active: true, kind, x: kind === 'wall' ? [-2.2, 0, 2.2][lane] : 0, dist: s.dist + ahead, id: 9000, ghost: false }) // (the sim's own spawner resets `ghost`; a hand-placed one must too)
 }, [kind, lane, ahead])
 
 // ------------------------------------------------------------------ desktop
@@ -643,7 +644,8 @@ if (want('mist')) {
   await page.screenshot({ path: `${out}/25-mist-wall-16m.png` })
   await goTo(page, 340); await sleep(500)
   const after = await fog(page)
-  check('after the bank the air clears again', after.mist === 0 && after.far === 520, JSON.stringify(after))
+  check('after the bank the air clears again', after.mist === 0 && after.far > 505 && after.far <= 520, // (a hair under 520: the first minutes of the day-to-dusk light change already thin the far plane by a little)
+     JSON.stringify(after))
   await goTo(page, 1700); await sleep(500)
   check('the approach to the finish line is clear', (await fog(page)).mist === 0)
   check('no page errors (mist)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
@@ -799,7 +801,7 @@ if (want('feel')) {
     return { ctx, page, errors }
   })()
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
-  check('Settings offers a Vibration switch (device reports support)', (await page.getByRole('switch', { name: /Vibration: on/ }).count()) === 1)
+  check('Settings offers a Vibration switch (device reports support)', (await page.getByRole('switch', { name: /Vibration/ }).getAttribute('aria-checked')) === 'true')
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.keyboard.press('Enter'); await sleep(400); await clear(page)
   // a wall just beside her (0.12 m of clearance): a near miss, no crash, "Close!" and a short pulse
@@ -824,13 +826,13 @@ if (want('feel')) {
   await page.goto(`${base}/?game=frost&debug`); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
   await page.getByRole('switch', { name: /Vibration/ }).click()
-  check('the Vibration switch turns off and the choice is saved', (await page.getByRole('switch', { name: /Vibration: off/ }).count()) === 1 && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).haptics === false)
+  check('the Vibration switch turns off and the choice is saved', (await page.getByRole('switch', { name: /Vibration/ }).getAttribute('aria-checked')) === 'false' && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).haptics === false)
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.keyboard.press('Enter'); await sleep(400); await clear(page); await place(page, 'wall', 1, 8); await sleep(1500)
   check('with vibration off a hit makes no vibration', (await S(page, () => window.__buzz.length)) === 0)
   await page.reload(); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(500)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
-  check('the choice survives a reload', (await page.getByRole('switch', { name: /Vibration: off/ }).count()) === 1)
+  check('the choice survives a reload', (await page.getByRole('switch', { name: /Vibration/ }).getAttribute('aria-checked')) === 'false')
   await page.getByRole('switch', { name: /Vibration/ }).click() // back on, so the next check is about Auto play only
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.getByRole('button', { name: 'Auto play' }).click(); await sleep(400)
@@ -870,7 +872,7 @@ if (want('settings')) {
   check('every settings button is inside the viewport (800x450)', btns.length >= 5 && btns.every((b) => b.top >= 0 && b.bottom <= 450 && b.left >= 0 && b.right <= 800), JSON.stringify(btns.map((b) => [b.t, Math.round(b.bottom)])))
   await page.getByRole('button', { name: /Reduce motion/ }).click()
   check('Reduce motion cycles auto -> on and sets the in-game switch', (await stored()).motion === 'on' && (await attr('data-reduce-motion')) === 'true')
-  check('Difficulty starts on normal', (await page.getByTestId('difficulty').innerText()) === 'Difficulty: normal')
+  check('Difficulty starts on normal', /^Difficulty\s+normal/.test(await page.getByTestId('difficulty').innerText()))
   await page.getByTestId('difficulty').click()
   check('Difficulty cycles normal -> hard and is saved', (await stored()).difficulty === 'hard')
   await page.getByRole('button', { name: /Graphics/ }).click()
@@ -879,7 +881,7 @@ if (want('settings')) {
   check('Left-handed layout is saved and switches the layout', (await stored()).leftHanded === true && (await attr('data-left-handed')) === 'true')
   await page.getByRole('switch', { name: /High-contrast/ }).click()
   const glow = () => S(page, () => { const sc = window.__frostRunner.debug.scene; let c = null; sc.traverse((o) => { if (o.isInstancedMesh && o.material?.emissive && o.material.vertexColors && c === null) c = o.material.emissive.getHexString() }); return c })
-  check('High-contrast obstacles turn the obstacle glow amber', (await stored()).highContrast === true && (await glow()) === 'ffa81f', String(await glow()))
+  check('High-contrast obstacles turn the obstacle glow amber', (await stored()).highContrast === true && (await glow()) === 'ff9a14', String(await glow()))
   await page.keyboard.press('Escape'); await sleep(300)
   check('Esc closes the settings sheet', (await page.locator('[data-screen="start"]').count()) === 1)
   await page.reload(); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(500)
@@ -1080,7 +1082,7 @@ if (want('sound')) {
   check('Web Audio is available in this browser', (await st()).supported)
   check('no audio context before the first tap or key press', (await st()).started === false)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(200)
-  check('Settings offers a Sound switch (on by default)', (await page.getByTestId('sound-switch').innerText()) === 'Sound: on')
+  check('Settings offers a Sound switch (on by default)', (await page.getByTestId('sound-switch').getAttribute('aria-checked')) === 'true')
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   check('the tap on a button unlocked audio (a user gesture)', (await st()).started === true)
   await page.keyboard.press('Enter'); await sleep(1500); await clear(page)
@@ -1218,9 +1220,10 @@ if (want('outfit')) {
   // 1. a fresh save: only the original outfit, which draws with no patched materials at all
   { const { ctx, page, errors } = await openWith({})
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
-    check('a fresh save offers only Frost and names the next outfit and what it needs', /^Outfit: Frost · next: 6★$/.test(await page.getByTestId('outfit').innerText()), await page.getByTestId('outfit').innerText())
+    check('a fresh save offers only Frost and names the next outfit and what it needs', /^Outfit\s+Frost/.test(await page.getByTestId('outfit').innerText()) && /6★/.test(await page.getByTestId('outfit').getAttribute('title')), await page.getByTestId('outfit').getAttribute('title'))
     await page.getByTestId('outfit').click(); await sleep(150)
-    check('with one open outfit the button stays on Frost', /^Outfit: Frost/.test(await page.getByTestId('outfit').innerText()))
+    check('the picker lists all seven; only Frost is open and worn, the rest are locked with their needs (two are bought in the Locker)', (await page.locator('[data-screen="outfits"] .runner-outfit').count()) === 7 && await page.getByTestId('outfit-frost').isEnabled() && await page.getByTestId('outfit-ember').isDisabled() && /6★/.test(await page.getByTestId('outfit-ember').innerText()) && /Wearing/.test(await page.getByTestId('outfit-frost').innerText()))
+    await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
     await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
     check('the original look patches no material (renders exactly as before)', (await patched(page)).length === 0)
     const frost = await colourCounts(page)
@@ -1230,9 +1233,11 @@ if (want('outfit')) {
   // 2. six stars unlock Ember: pick it, it is saved, drawn, and the colours really move
   { const { ctx, page, errors } = await openWith({ 'frost-runner-progress-v1': seedProgress })
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
-    check('6 stars open Ember (the next one is named: 12 stars)', /^Outfit: Frost · next: 12★$/.test(await page.getByTestId('outfit').innerText()), await page.getByTestId('outfit').innerText())
+    check('6 stars open Ember (the next one is named: 12 stars)', /^Outfit\s+Frost/.test(await page.getByTestId('outfit').innerText()) && /12★/.test(await page.getByTestId('outfit').getAttribute('title')), await page.getByTestId('outfit').getAttribute('title'))
     await page.getByTestId('outfit').click(); await sleep(250)
-    check('the button now shows Ember and is saved', /^Outfit: Ember/.test(await page.getByTestId('outfit').innerText()) && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).outfit === 'ember')
+    await page.getByTestId('outfit-ember').click(); await sleep(250)
+    await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
+    check('the button now shows Ember and is saved', /^Outfit\s+Ember/.test(await page.getByTestId('outfit').innerText()) && JSON.parse(await S(page, () => localStorage.getItem('frost-runner-settings-v1'))).outfit === 'ember')
     await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
     check('Ember patches her materials with its hue', (await patched(page)).length > 0 && (await patched(page)).every((h) => Math.abs(h - 0.4) < 1e-9), JSON.stringify(await patched(page)))
     const ember = await colourCounts(page)
@@ -1244,15 +1249,305 @@ if (want('outfit')) {
   // 3. a locked outfit saved earlier falls back to the original; ?unlock=all opens everything
   { const { ctx, page } = await openWith({ 'frost-runner-settings-v1': JSON.stringify({ outfit: 'gold' }) })
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
-    check('a saved outfit that is still locked is drawn as Frost', /^Outfit: Frost/.test(await page.getByTestId('outfit').innerText()) && (await patched(page)).length === 0)
+    check('a saved outfit that is still locked is drawn as Frost', /^Outfit\s+Frost/.test(await page.getByTestId('outfit').innerText()) && (await patched(page)).length === 0)
     await ctx.close() }
   { const { ctx, page } = await openWith({}, '&unlock=all')
     await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
     const seen = []
-    for (let i = 0; i < 6; i++) { seen.push((await page.getByTestId('outfit').innerText()).replace(/^Outfit: /, '').split(' ·')[0]); await page.getByTestId('outfit').click(); await sleep(120) }
-    check('?unlock=all cycles through all five outfits and wraps', JSON.stringify(seen) === JSON.stringify(['Frost', 'Ember', 'Aurora', 'Twilight', 'Gold', 'Frost']), JSON.stringify(seen))
-    check('and names nothing as locked', !/next:/.test(await page.getByTestId('outfit').innerText()))
+    await page.getByTestId('outfit').click(); await sleep(150)
+    for (const id of ['frost', 'ember', 'aurora', 'twilight', 'gold']) { await page.getByTestId(`outfit-${id}`).click(); await sleep(120); seen.push(await page.locator('.runner-outfit.current').getAttribute('data-outfit')) }
+    check('?unlock=all lets every one of the five outfits be picked', JSON.stringify(seen) === JSON.stringify(['frost', 'ember', 'aurora', 'twilight', 'gold']), JSON.stringify(seen))
+    await page.getByRole('button', { name: 'Done' }).click(); await sleep(150)
+    check('and names nothing as locked', /All outfits unlocked/.test(await page.getByTestId('outfit').getAttribute('title')))
     await ctx.close() }
+}
+
+// ------------------------------------------------------------------ power-up orbs (Phase 7.3)
+if (want('power')) {
+  const { ctx, page, errors } = await open({ width: 420, height: 760 }, false, '&tier=high')
+  const chips = () => page.locator('[data-testid="power-hud"] .runner-pu')
+  const chip = (id) => page.locator(`[data-testid="power-hud"] .runner-pu[data-power="${id}"]`)
+  const pu = () => S(page, () => { const s = window.__frostRunner.sim; return { ...s.activePowerUps, mult: s.scoreMultiplier, boost: s.boost, points: s.orbPoints, orbs: s.orbCount, inv: s.invulnTime, phase: s.phase } })
+  const give = (type) => S(page, (type) => { const s = window.__frostRunner.sim; const p = s.powerOrbs.find((q) => !q.active); Object.assign(p, { active: true, taken: false, takenT: 0, type, x: [-2.2, 0, 2.2][s.lane], y: 0.9, dist: s.dist + 0.4, id: 70 + Math.random() }) }, type)
+  const basicInstanced = () => S(page, () => { let n = 0; window.__frostRunner.debug.scene.traverse((o) => { if (o.isInstancedMesh && o.visible && o.count > 0 && o.material.isMeshBasicMaterial) n++ }); return n })
+  await page.keyboard.press('Enter'); await sleep(500); await clear(page)
+  await S(page, () => { const s = window.__frostRunner.sim; s.powerups = false; for (const p of s.powerOrbs) p.active = false; for (const o of s.orbs) o.active = false })
+  check('a run starts with no power-up chips', (await chips().count()) === 0)
+  const n0 = await basicInstanced()
+  await S(page, () => { const s = window.__frostRunner.sim; Object.assign(s.powerOrbs[0], { active: true, taken: false, takenT: 0, type: 'rush', x: 0, y: 0.9, dist: s.dist + 40, id: 71 }) }); await sleep(250)
+  check('a power-up orb ahead is drawn (its core and aura meshes appear)', (await basicInstanced()) - n0 >= 2, `${n0} -> ${await basicInstanced()}`)
+  await page.screenshot({ path: `${out}/50-power-orb-ahead.png` })
+  await S(page, () => { for (const p of window.__frostRunner.sim.powerOrbs) p.active = false })
+  // Magnet: the chip, the pull of an orb from another lane
+  await give('magnet'); await sleep(200)
+  check('picking up a Magnet shows its chip with the seconds left', (await chip('magnet').count()) === 1 && /^\d+s$/.test((await chip('magnet').locator('.runner-pu-time').innerText()).trim()), await chips().allInnerTexts().then((t) => t.join('|')))
+  await S(page, () => { const s = window.__frostRunner.sim; const lane = s.lane === 0 ? 2 : 0; const o = s.orbs.find((q) => !q.active); Object.assign(o, { active: true, taken: false, takenT: 0, x: [-2.2, 0, 2.2][lane], y: 0.9, dist: s.dist + 9, id: 990 }) })
+  const o0 = (await pu()).orbs; await sleep(1500)
+  check('the Magnet pulls an orb in from the next lane', (await pu()).orbs === o0 + 1, JSON.stringify(await pu()))
+  await page.screenshot({ path: `${out}/51-power-magnet.png` })
+  // Aurora: orb points double (the HUD counter), the plain orb count does not
+  await give('aurora'); await sleep(200)
+  const before = await pu()
+  await S(page, () => { const s = window.__frostRunner.sim; const o = s.orbs.find((q) => !q.active); Object.assign(o, { active: true, taken: false, takenT: 0, x: [-2.2, 0, 2.2][s.lane], y: 0.9, dist: s.dist + 3, id: 991 }) }); await sleep(900)
+  const after = await pu()
+  check('Aurora doubles orb points but the orb count (and stars) rises by one', after.points - before.points === 2 && after.orbs - before.orbs === 1 && after.mult === 2, JSON.stringify([before, after]))
+  check('the HUD orb counter shows the points', (await page.locator('.runner-orbs').innerText()).trim() === String(after.points))
+  check('the Aurora chip reads x2', /×2/.test(await chip('aurora').innerText()))
+  // Shield: one hit absorbed
+  await give('shield'); await sleep(200)
+  check('the Shield chip says 1 hit', (await chip('shield').count()) === 1 && /1 hit/.test(await chip('shield').innerText()))
+  await page.screenshot({ path: `${out}/52-power-shield.png` })
+  await place(page, 'wall', await S(page, () => window.__frostRunner.sim.lane), 7); await sleep(1800)
+  const st = await pu()
+  check('the Shield absorbs a wall: the run goes on, the shield is gone, its chip too', st.phase === 'running' && st.shieldActive === false && (await chip('shield').count()) === 0 && (await count(page, 'shieldBreak')) === 1, JSON.stringify(st))
+  // Glacial Rush: faster, smashes a wall
+  await sleep(700); await give('rush'); await sleep(900)
+  const r = await pu()
+  check('Glacial Rush speeds the scroll up toward x1.4', r.boost > 1.25 && r.rushTimeRemaining > 0 && (await chip('rush').count()) === 1, JSON.stringify(r))
+  await page.screenshot({ path: `${out}/53-power-rush.png` })
+  await place(page, 'wall', await S(page, () => window.__frostRunner.sim.lane), 14); await sleep(1500)
+  check('the Rush smashes a wall without ending the run', (await pu()).phase === 'running' && (await count(page, 'smash')) >= 1)
+  // pause: timers hold; end of timers: chips go
+  await S(page, () => { window.__frostRunner.sim.activePowerUps.magnetTimeRemaining = 0.3 }); await give('magnet'); await sleep(100)
+  await page.keyboard.press('p'); await realSleep(400)
+  const held = (await pu()).magnetTimeRemaining; await realSleep(1200)
+  check('a paused run holds the timers', Math.abs((await pu()).magnetTimeRemaining - held) < 1e-6 && held > 0)
+  await page.keyboard.press('p'); await realSleep(300)
+  await S(page, () => { const a = window.__frostRunner.sim.activePowerUps; a.magnetTimeRemaining = 0.4; a.multiplierTimeRemaining = 0.4; a.rushTimeRemaining = 0 }); await sleep(900); await realSleep(300)
+  check('when the timers reach 0 the chips disappear and the multiplier resets', (await chips().count()) === 0 && (await pu()).mult === 1)
+  check('a new run starts clean (no power-ups carried over)', await (async () => { await page.keyboard.press('r'); await realSleep(600); const q = await pu(); return !q.shieldActive && q.magnetTimeRemaining === 0 && q.rushTimeRemaining === 0 && q.multiplierTimeRemaining === 0 && q.mult === 1 })())
+  check('no page errors (power-ups)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
+}
+
+if (want('hazards')) {
+  const { ctx, page, errors } = await open({ width: 420, height: 760 }, false, '&tier=high&world=03&unlock=all')
+  const vis = (name) => S(page, (name) => { const m = window.__frostRunner.debug.scene.getObjectByName(name); return !!m && m.visible && m.count > 0 }, name)
+  const hz = () => S(page, () => { const s = window.__frostRunner.sim; return { phase: s.phase, lane: s.lane, x: s.x, lateral: s.lateral, drift: s.drift, wind: s.wind.t, windForce: s.windForce, shield: s.activePowerUps.shieldActive, hit: s.hit && { kind: s.hit.kind, variant: s.hit.variant } } })
+  const give = (type) => S(page, (type) => { const s = window.__frostRunner.sim; const p = s.powerOrbs.find((q) => !q.active); Object.assign(p, { active: true, taken: false, takenT: 0, type, x: [-2.2, 0, 2.2][s.lane], y: 0.9, dist: s.dist + 0.4, id: 70 + Math.random() }) }, type)
+  const bare = () => S(page, () => { const s = window.__frostRunner.sim; s.powerups = false; s.wind.next = 1e9; for (const p of s.powerOrbs) p.active = false; for (const o of s.orbs) o.active = false })
+  const put = (kind, variant, lane, ahead) => S(page, ([kind, variant, lane, ahead]) => {
+    const s = window.__frostRunner.sim; const o = s.obstacles.find((x) => !x.active)
+    Object.assign(o, { active: true, kind, variant, lane, x: kind === 'wall' ? [-2.2, 0, 2.2][lane] : 0, dist: s.dist + ahead, id: 9100 + Math.floor(Math.random() * 1e6), passed: false, ghost: false, landed: variant !== 'boulder', tele: -1, bridged: false, bridgeT: 0 })
+    return o.id
+  }, [kind, variant, lane, ahead])
+  await page.keyboard.press('Enter'); await sleep(500); await clear(page); await bare()
+
+  // the bend: the camera leans into it (a few degrees), the runner is carried outward, within the safe band
+  await S(page, () => { const s = window.__frostRunner.sim; s.dist = 420; s.speed = 11; s.gen.lastPos = 1e9 }); await sleep(1500)
+  const roll = await S(page, () => window.__frostRunner.debug.camera.rotation.z)
+  const d1 = await hz()
+  check('on the spiral world the camera leans into the bend (a few degrees)', Math.abs(roll) > 0.004 && Math.abs(roll) <= 0.09, // (the camera's own aim adds a little to the 0.05 rad cap)
+     `roll ${roll.toFixed(4)} rad`)
+  check('the bend carries her outward: a small sideways push inside the safe band', Math.abs(d1.drift) > 0.03 && Math.abs(d1.lateral) <= 0.8 && Math.abs(d1.x - ([-2.2, 0, 2.2][d1.lane] + d1.lateral)) < 1e-6, JSON.stringify(d1))
+  await page.screenshot({ path: `${out}/60-spiral-lean.png` })
+
+  // falling ice boulder: the shadow shows and grows, then the boulder lands; it is a high solid box
+  await clear(page); const lane0 = (await hz()).lane
+  await put('wall', 'boulder', lane0, 60)
+  await S(page, () => new Promise((res) => { const t = () => { const o = window.__frostRunner.sim.obstacles.find((q) => q.active && q.variant === 'boulder'); if (!o || o.tele >= 0.5) return res(); requestAnimationFrame(t) }; t() }))
+  check('the boulder\'s shadow is on the trail while it falls (and nothing hit her)', (await S(page, () => { const s = window.__frostRunner.sim; return s.obstacles.some((o) => o.active && o.variant === 'boulder' && o.tele >= 0 && !o.landed) })) && (await hz()).phase === 'running')
+  await page.screenshot({ path: `${out}/61-boulder-falling.png` })
+  await sleep(1100)
+  check('the boulder has landed: drawn, and a warning/landing event was counted', (await vis('hazard-boulders')) && (await count(page, 'boulderLand')) >= 1 && (await count(page, 'boulderWarn')) >= 1)
+  await page.screenshot({ path: `${out}/62-boulder-landed.png` })
+  await page.waitForSelector('[data-screen="gameover"]', { timeout: 20000 })
+  const h1 = await hz()
+  check('running into a landed boulder ends the run', h1.phase === 'gameover' && h1.hit?.variant === 'boulder', JSON.stringify(h1))
+  // Shield absorbs a boulder
+  await page.keyboard.press('r'); await sleep(500); await clear(page); await bare()
+  await give('shield'); await sleep(200)
+  await put('wall', 'boulder', await S(page, () => window.__frostRunner.sim.lane), 45); await sleep(7000)
+  const h2 = await hz()
+  check('a Shield absorbs a boulder: the run goes on and the shield shatters', h2.phase === 'running' && !h2.shield && (await count(page, 'shieldBreak')) === 1, JSON.stringify(h2))
+
+  // crevasse: a gap across the trail; it needs a jump
+  await clear(page); await S(page, () => { const s = window.__frostRunner.sim; s.invulnTime = 0 }); await sleep(300)
+  await put('ridge', 'crevasse', 1, 40)
+  await S(page, () => new Promise((res) => { const t = () => { const s = window.__frostRunner.sim; const o = s.obstacles.find((q) => q.active && q.variant === 'crevasse'); if (!o || o.dist - s.dist < 26) return res(); requestAnimationFrame(t) }; t() }))
+  check('the crevasse is drawn as a gap across the trail', await vis('hazard-chasms'))
+  await page.screenshot({ path: `${out}/63-crevasse.png` })
+  const jumped = await actAt(page, 'ridge', 'jump', 0.28); await sleep(1800)
+  check('a jump clears the crevasse', jumped && (await hz()).phase === 'running')
+  // Glacial Rush: a bridge forms over the crevasse and she glides across
+  await clear(page); await give('rush'); await sleep(250)
+  await put('ridge', 'crevasse', 1, 45)
+  await S(page, () => new Promise((res) => { const t = () => { const o = window.__frostRunner.sim.obstacles.find((q) => q.active && q.variant === 'crevasse'); if (!o || o.bridgeT > 0.6) return res(); requestAnimationFrame(t) }; t() }))
+  check('Glacial Rush lays an ice bridge over the crevasse', await vis('hazard-bridges') && (await count(page, 'bridge')) >= 1)
+  await page.screenshot({ path: `${out}/64-ice-bridge.png` })
+  await sleep(1200)
+  check('she glides over the bridge without a jump', (await hz()).phase === 'running')
+
+  // wind: the arrow cue and the streaks, a push that steering takes away
+  await sleep(4500); await clear(page)
+  await S(page, () => { const s = window.__frostRunner.sim; s.activePowerUps.rushTimeRemaining = 0; s.wind.t = -1; s.wind.dir = 1; s.wind.next = s.time + 0.2 }); await sleep(700)
+  check('a gust is announced: the wind arrow shows (pointing the way it pushes)', (await page.getByTestId('wind-cue').count()) === 1 && (await page.getByTestId('wind-cue').getAttribute('data-dir')) === String(await S(page, () => window.__frostRunner.sim.wind.dir)))
+  await sleep(1300)
+  const w = await hz()
+  check('the gust blows: she is pushed sideways', Math.abs(w.windForce) > 0.3 && Math.sign(w.windForce) === Math.sign(await S(page, () => window.__frostRunner.sim.wind.dir)), JSON.stringify(w))
+  await page.screenshot({ path: `${out}/65-wind.png` })
+  await sleep(2600)
+  check('the gust ends: the arrow goes away', (await page.getByTestId('wind-cue').count()) === 0)
+  check('no page errors (hazards)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
+}
+
+if (want('weather')) {
+  const grab = (page) => S(page, () => {
+    const s = window.__frostRunner.sim, sc = window.__frostRunner.debug.scene
+    let hemi, sun, snow, aurora; sc.traverse((o) => { if (o.isHemisphereLight) hemi = o; if (o.isDirectionalLight) sun = o; if (o.name === 'weather-snow') snow = o; if (o.name === 'aurora') aurora = o })
+    return { phase: s.lightingPhase, night: s.lightingT, weather: s.weatherType, squall: s.squall, aurora: s.auroraIntensity, fog: [sc.fog.near, sc.fog.far], fogHex: sc.fog.color.getHexString(), bg: sc.background.getHexString(),
+      light: hemi.intensity + sun.intensity * 0.6, hemi: hemi.color.getHexString(), auroraVisible: !!aurora && aurora.visible, flakes: snow.geometry.drawRange.count, size: snow.material.size }
+  })
+  const setPhase = (page, frac, squall) => S(page, ([frac, squall]) => { const s = window.__frostRunner.sim; for (const o of s.obstacles) o.active = false; s.gen.lastPos = 1e9; s.powerups = false; s.hazards = false; s.dist = s.world.finishDistance * frac; s.weatherType = squall ? 'squall' : 'snow'; s.weatherTimer = 600; if (!squall) s.squall = 0 }, [frac, squall])
+  const { ctx, page, errors } = await open({ width: 420, height: 760 }, false, '&tier=high&world=01')
+  await page.keyboard.press('Enter'); await sleep(600); await setPhase(page, 0.02, false); await sleep(1500)
+  const day = await grab(page)
+  check('a run starts in Alpine day with light snow and no aurora', day.phase === 'day' && day.weather === 'snow' && !day.auroraVisible && day.fog[1] > 500, JSON.stringify(day))
+  await setPhase(page, 0.45, false); await sleep(3500)
+  const dusk = await grab(page)
+  check('dusk: the sky and fog colours have moved (smoothly, not snapped)', dusk.phase === 'dusk' && dusk.fogHex !== day.fogHex && dusk.fog[1] < day.fog[1] && dusk.fog[1] > 400, JSON.stringify([day.fogHex, dusk.fogHex, dusk.fog]))
+  await page.screenshot({ path: `${out}/70-weather-dusk.png` })
+  await setPhase(page, 0.92, false); await sleep(6000)
+  const tw = await grab(page)
+  check('twilight: cooler colours, the aurora is up, and the light stays above 70% of the day\'s', tw.phase === 'twilight' && tw.hemi !== day.hemi && tw.auroraVisible && tw.light >= day.light * 0.7, JSON.stringify(tw))
+  await page.screenshot({ path: `${out}/71-weather-twilight.png` })
+  await setPhase(page, 0.92, true); await sleep(5000)
+  const sq = await grab(page)
+  check('a squall: more flakes, bigger flakes, the fog closes in a little but stays above 160 m', sq.weather === 'squall' && sq.flakes > tw.flakes && sq.size > tw.size && sq.fog[1] < tw.fog[1] && sq.fog[1] >= 160, JSON.stringify([tw.flakes, sq.flakes, tw.fog, sq.fog]))
+  await page.screenshot({ path: `${out}/72-weather-squall.png` })
+  await S(page, () => { const s = window.__frostRunner.sim; s.scoreMultiplier = 2; s.dist = 10; s.lightingT = 0 }); await sleep(100)
+  await page.click('[data-testid=restart-btn]'); await sleep(3500)
+  const back = await grab(page)
+  check('a new run eases back to day (no snap) and clears the squall', back.phase === 'day' && back.squall < 0.01 && !back.auroraVisible, JSON.stringify(back))
+  check('no page errors (weather)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
+  // Reduce motion: fewer, slower flakes in a squall, the light stops at 60% of the way, the aurora is dimmer and holds still
+  const ctx2 = await browser.newContext({ viewport: { width: 420, height: 760 }, deviceScaleFactor: 1 })
+  await ctx2.addInitScript(() => localStorage.setItem('frost-runner-settings-v1', JSON.stringify({ motion: 'on' })))
+  const p2 = await ctx2.newPage(); const e2 = []; p2.on('pageerror', (e) => e2.push(e.message))
+  await p2.goto(`${base}/?game=frost&debug&tier=high&world=01`); await p2.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800); active = p2
+  await p2.keyboard.press('Enter'); await sleep(600); await setPhase(p2, 0.92, true); await sleep(7000)
+  const rm = await grab(p2)
+  const rmAur = await S(p2, () => { const m = window.__frostRunner.debug.scene.getObjectByName('aurora'); return m.material.uniforms.uTime.value })
+  check('Reduce motion: a squall is calmer (fewer flakes than a normal squall), the light stops short of full twilight, the aurora holds still', rm.flakes < sq.flakes && rm.light > tw.light && rmAur === 0, JSON.stringify([rm.flakes, sq.flakes, rm.light, tw.light, rmAur]))
+  check('no page errors (weather, reduced motion)', e2.length === 0, e2.slice(0, 2).join(' | '))
+  await ctx2.close()
+}
+
+if (want('locker')) {
+  const ctx = await browser.newContext({ viewport: { width: 420, height: 800 }, deviceScaleFactor: 1 })
+  await ctx.addInitScript(() => { if (!localStorage.getItem('frost-runner-locker-v1')) localStorage.setItem('frost-runner-locker-v1', JSON.stringify({ version: 1, stars: 200, owned: [], missions: { 'shield-1': { value: 0, claimed: false }, 'orbs-run-25': { value: 25, claimed: false } }, equipped: {} })) })
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  const load = async () => { await page.goto(`${base}/?game=frost&debug&tier=high&world=01`); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800); active = page }
+  const saved = () => S(page, () => JSON.parse(localStorage.getItem('frost-runner-locker-v1')))
+  await load()
+  check('the start screen shows the wallet and a mission ready to claim', (await page.textContent('[data-testid=locker-btn]')).includes('200') && (await page.textContent('[data-testid=missions-btn]')).includes('1 to claim'))
+  await page.click('[data-testid=missions-btn]'); await sleep(200)
+  await page.click('[data-testid=claim-orbs-run-25]'); await sleep(200)
+  let l = await saved()
+  check('claiming pays the mission\'s stars once and saves it', l.stars === 210 && l.missions['orbs-run-25'].claimed === true && (await page.locator('[data-testid=claim-orbs-run-25]').count()) === 0, JSON.stringify(l))
+  await page.click('text=Back'); await page.click('[data-testid=locker-btn]')
+  await page.click('[data-testid=tab-TRAIL]'); await page.click('[data-testid=item-trail-rose]'); await page.click('[data-testid=item-trail-rose]')
+  await page.click('[data-testid=tab-SHIELD_STYLE]'); await page.click('[data-testid=item-shield-gold]'); await page.click('[data-testid=item-shield-gold]')
+  await page.click('[data-testid=tab-CAPE_COLOR]'); await page.click('[data-testid=item-cape-red]'); await page.click('[data-testid=item-cape-red]')
+  await page.click('[data-testid=tab-OUTFIT]'); await page.click('[data-testid=item-outfit-orchid]'); await page.click('[data-testid=item-outfit-orchid]')
+  l = await saved()
+  const worn = await S(page, () => JSON.parse(localStorage.getItem('frost-runner-settings-v1')).outfit)
+  check('buying spends exactly the prices (50 + 30 + 15 + 40)', l.stars === 210 - 135 && l.owned.length === 4, JSON.stringify(l))
+  check('the choices are saved (bought, equipped, outfit worn)', l.owned.includes('shield-gold') && l.owned.includes('cape-red') && l.owned.includes('outfit-orchid') && l.equipped.SHIELD_STYLE === 'shield-gold' && l.equipped.CAPE_COLOR === 'cape-red' && l.equipped.TRAIL === 'trail-rose' && worn === 'orchid', JSON.stringify([l, worn]))
+  await load()
+  l = await saved()
+  check('after a reload everything is still there', l.equipped.CAPE_COLOR === 'cape-red' && l.owned.includes('outfit-orchid'))
+  await page.keyboard.press('Enter'); await sleep(1500)
+  const look = await S(page, () => {
+    const sc = window.__frostRunner.debug.scene; let cape = null, bubble = null
+    sc.traverse((o) => { if (o.isMesh && o.material?.isMeshLambertMaterial && o.material.side === 2 && o.geometry.attributes.position.count === 18) cape = o })
+    return { cape: !!cape && cape.visible, capeColor: cape?.material.color.getHexString(), box: window.__frostRunner.sim.x }
+  })
+  check('the cape is drawn in the chosen colour while running', look.cape && look.capeColor === 'e63946', JSON.stringify(look))
+  const play = await S(page, () => { const s = window.__frostRunner.sim; return { w: s.stats, speed: s.speed } })
+  await S(page, () => { const s = window.__frostRunner.sim; s.stats.shieldBlocks = 1; const o = s.obstacles.find((q) => !q.active); Object.assign(o, { active: true, kind: 'wall', lane: 1, side: 0, x: 0, dist: s.dist + 6, id: 7001, passed: false, ghost: false }) })
+  await sleep(2500)
+  check('a real run that ends reports its tallies to the missions', await page.locator('[data-testid=mission-done]').count() === 1 || (await saved()).missions['shield-1']?.value === 1, JSON.stringify(await saved()))
+  check('no page errors (locker)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
+  await ctx.close()
+}
+
+if (want('economy')) {
+  const newCtx = async (locker, settings = {}, query = '') => {
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 800 }, deviceScaleFactor: 1 })
+    await ctx.addInitScript(([l, st]) => { if (!localStorage.getItem('frost-runner-locker-v1')) { if (l) localStorage.setItem('frost-runner-locker-v1', JSON.stringify(l)); localStorage.setItem('frost-runner-settings-v1', JSON.stringify({ hintSeen: true, ...st })) } }, [locker, settings])
+    const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+    await page.goto(`${base}/?game=frost&debug&tier=high&world=01${query}`); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800); active = page
+    return { ctx, page, errors }
+  }
+  const fogHex = (page) => S(page, () => window.__frostRunner.debug.scene.fog.color.getHexString())
+  // 1. the Locker with nothing: honest rows
+  { const { ctx, page, errors } = await newCtx({ version: 1, stars: 0, owned: [], missions: {}, equipped: {} })
+    await page.click('[data-testid=locker-btn]'); await sleep(200)
+    const all = []
+    for (const tab of ['OUTFIT', 'TRAIL', 'SHIELD_STYLE', 'CAPE_COLOR']) { await page.click(`[data-testid=tab-${tab}]`); all.push(...(await page.locator('[data-item]').allInnerTexts())) }
+    check('with 0 stars the Locker never offers "Buy ✦0" or a purchase it cannot make', !all.some((t) => /Buy ✦\s*0\b/.test(t)) && !all.some((t) => /Buy/.test(t)), JSON.stringify(all))
+    await page.click('[data-testid=tab-OUTFIT]')
+    check('a locked outfit says what it needs, a dear one says how many more stars', /needs 6★/.test(await page.getByTestId('item-outfit-ember').innerText()) && /40 more ✦/.test(await page.getByTestId('item-outfit-orchid').innerText()))
+    await page.getByTestId('item-outfit-orchid').click({ force: true }); await sleep(150) // (aria-disabled: Playwright would wait for it; a finger can tap it)
+    check('tapping a locked item previews it (nothing is bought or worn)', /Preview: Orchid/.test(await page.getByTestId('peek-note').innerText()) && (await page.evaluate(() => JSON.parse(localStorage.getItem('frost-runner-locker-v1') ?? '{"stars":0,"owned":[]}'))).owned.length === 0 && /Frost/.test(await page.getByTestId('item-outfit-frost').innerText()))
+    check('no page errors (economy 1)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 2. Outfit stays in step between the Locker and Settings, both ways
+  { const { ctx, page, errors } = await newCtx({ version: 1, stars: 100, owned: ['outfit-orchid'], missions: {}, equipped: {} })
+    await page.click('[data-testid=locker-btn]'); await page.getByTestId('item-outfit-orchid').click(); await page.getByTestId('item-outfit-orchid').click(); await sleep(150)
+    await page.click('[data-testid=to-settings]'); await sleep(200)
+    check('wearing an outfit in the Locker shows it in Settings', /Orchid/.test(await page.getByTestId('outfit').innerText()))
+    await page.getByTestId('outfit').click(); await sleep(150)
+    await page.getByTestId('outfit-frost').click(); await sleep(100)
+    await page.getByTestId('outfits-to-locker').click(); await sleep(150)
+    check('wearing one in the picker shows it in the Locker', (await page.getByTestId('item-outfit-frost').getAttribute('data-state')) === 'equipped' && (await page.getByTestId('item-outfit-orchid').getAttribute('data-state')) === 'owned')
+    check('the loadout strip shows what is worn', /Frost/.test(await page.getByTestId('loadout').innerText()))
+    check('no page errors (economy 2)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 3. the end-of-run summary and the claim button
+  { const { ctx, page, errors } = await newCtx({ version: 1, stars: 0, owned: [], missions: { 'shield-1': { value: 1, claimed: false } }, equipped: {} })
+    await page.keyboard.press('Enter'); await sleep(800)
+    await S(page, () => { const s = window.__frostRunner.sim; for (const o of s.obstacles) o.active = false; s.gen.lastPos = 1e9; s.invulnTime = 0; const o = s.obstacles.find((q) => !q.active); Object.assign(o, { active: true, kind: 'wall', lane: 1, side: 0, x: 0, dist: s.dist + 6, id: 8101, passed: false, ghost: false, variant: undefined }) })
+    await sleep(2500)
+    check('the run ends with a summary: distance against the target, orbs against the goals, and the way to the stars',
+      /\/ 1500 m/.test(await page.getByTestId('sum-distance').innerText()) && /%/.test(await page.getByTestId('sum-orbs').innerText()) && /Finish the level/.test(await page.getByTestId('sum-stars').innerText()), await page.getByTestId('run-summary').innerText())
+    check('a mission that is ready can be claimed from the summary, and the balance follows at once', await (async () => {
+      await page.getByTestId('sum-claim').click(); await sleep(200)
+      const l = await S(page, () => JSON.parse(localStorage.getItem('frost-runner-locker-v1')))
+      return l.stars === 10 && (await page.getByTestId('sum-claim').count()) === 0 })())
+    await page.getByRole('button', { name: 'Menu' }).click(); await sleep(300)
+    check('the Locker button shows the new balance', /✦ 10/.test(await page.getByTestId('locker-btn').innerText()))
+    await page.click('[data-testid=missions-btn]'); await sleep(200)
+    check('after a claim its follow-up mission appears', (await page.locator('[data-mission="close-5"]').count()) === 1 && (await page.locator('[data-mission="shield-1"][data-claimed="true"]').count()) === 1)
+    check('no page errors (economy 3)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 4. worlds: a distinct mood, and a fade, not a snap
+  { const { ctx, page, errors } = await newCtx(null, {}, '&unlock=all')
+    const before = await fogHex(page)
+    check('World 01 has its own tagline', /snowy trail/.test(await page.getByTestId('world-tagline').innerText()))
+    await S(page, () => window.__frostRunner.selectWorld('05')); await realSleep(60); await sleep(450)
+    const mid = await fogHex(page)
+    await sleep(3500)
+    const after = await fogHex(page)
+    check('choosing another world fades its fog and sky in (not a snap): the colour passes through between the two', mid !== before && mid !== after && after !== before, JSON.stringify([before, mid, after]))
+    check('World 05 shows its own tagline', /Rose drifts/.test(await page.getByTestId('world-tagline').innerText()))
+    const seen = new Set()
+    for (const id of ['01', '02', '03', '04', '05', '06', '07']) { await S(page, (i) => window.__frostRunner.selectWorld(i), id); await sleep(3500); seen.add(await fogHex(page)) }
+    check('all seven worlds settle on seven different fog colours', seen.size === 7, [...seen].join(' '))
+    await page.screenshot({ path: `${out}/80-world-07.png` })
+    check('no page errors (economy 4)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 5. high contrast
+  { const probe = (page) => S(page, () => { let m = null; window.__frostRunner.debug.scene.traverse((o) => { if (o.isInstancedMesh && o.material?.isMeshStandardMaterial && o.material.vertexColors && !m) m = o.material }); return { e: m.emissive.getHexString(), i: m.emissiveIntensity, body: m.color.r } })
+    const off = await newCtx(null, { highContrast: false }); await off.page.keyboard.press('Enter'); await sleep(600); const a = await probe(off.page); await off.ctx.close()
+    const on = await newCtx(null, { highContrast: true }, '&tier=low'); await on.page.keyboard.press('Enter'); await sleep(600); const b = await probe(on.page)
+    await S(on.page, () => { window.__frostRunner.sim.dist = 1400 }); await sleep(8000); const c = await probe(on.page)
+    check('high-contrast obstacles: a darker body with a strong amber glow, on the low tier too', b.e === 'ff9a14' && b.i > a.i && b.body < a.body, JSON.stringify([a, b]))
+    check('and the glow strengthens as the light goes (twilight)', c.i > b.i, JSON.stringify([b, c]))
+    await on.ctx.close() }
 }
 
 if (want('music')) {
@@ -1262,7 +1557,7 @@ if (want('music')) {
   const waitBars = async (n, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if ((await m()).bars >= n) return true; await realSleep(200) } return false }
   check('no music before the first tap or key press', (await m()).bars === 0)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(300)
-  check('Settings has a Music switch, on by default', (await page.getByTestId('music-switch').innerText()) === 'Music: on')
+  check('Settings has a Music switch, on by default', (await page.getByTestId('music-switch').getAttribute('aria-checked')) === 'true')
   check('the first tap unlocked audio and the calm music began on the start screen', await waitBars(1) && (await m()).notes > 3, JSON.stringify(await m()))
   await page.getByRole('button', { name: 'Back' }).click(); await sleep(200)
   await page.keyboard.press('Enter'); await sleep(600); await clear(page)
@@ -1281,7 +1576,7 @@ if (want('music')) {
   await S(page, () => window.__frostRunner.reset()); await sleep(500)
   await page.getByRole('button', { name: 'Settings' }).click(); await sleep(250)
   await page.getByTestId('music-switch').click(); await sleep(250)
-  check('the Music switch turns off and is saved', (await page.getByTestId('music-switch').innerText()) === 'Music: off' && (await stored()).music === false)
+  check('the Music switch turns off and is saved', (await page.getByTestId('music-switch').getAttribute('aria-checked')) === 'false' && (await stored()).music === false)
   const b2 = (await m()).bars
   await sleep(5000)
   check('with Music off no further bars are scheduled', (await m()).bars === b2, `${b2} -> ${(await m()).bars}`)

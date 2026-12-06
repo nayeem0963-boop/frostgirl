@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OUTFITS, DEFAULT_OUTFIT, outfitById, earned, badgeCount, isOutfitUnlocked, unlockedOutfits, usableOutfit, nextOutfit, nextLocked } from '../src/runner/outfits.js'
+import { OUTFITS, DEFAULT_OUTFIT, outfitById, earned, badgeCount, isOutfitUnlocked, unlockedOutfits, usableOutfit, nextOutfit, nextLocked, describeOutfits, outfitSwatch, newlyUnlocked } from '../src/runner/outfits.js'
 import { emptyProgress, recordRun, totalStars } from '../src/runner/progress.js'
 import { sanitize, loadSettings, saveSettings, DEFAULT_SETTINGS } from '../src/runner/settings.js'
 
@@ -12,7 +12,7 @@ test('the outfit list: the original look first and always open, unique ids, dist
   assert.equal(new Set(OUTFITS.map((o) => o.id)).size, OUTFITS.length)
   const hues = OUTFITS.map((o) => ((o.hue % 1) + 1) % 1)
   for (let i = 0; i < hues.length; i++) for (let j = i + 1; j < hues.length; j++) assert.ok(Math.min(Math.abs(hues[i] - hues[j]), 1 - Math.abs(hues[i] - hues[j])) > 0.1, `${OUTFITS[i].id} vs ${OUTFITS[j].id} are too close`)
-  for (const o of OUTFITS.slice(1)) assert.ok((o.need.stars ?? 0) > 0 || (o.need.badges ?? 0) > 0, `${o.id} needs something`)
+  for (const o of OUTFITS.slice(1)) assert.ok((o.need.stars ?? 0) > 0 || (o.need.badges ?? 0) > 0 || (o.need.cost ?? 0) > 0, `${o.id} needs something`)
   assert.ok(Math.max(...OUTFITS.map((o) => o.need.stars ?? 0)) <= 21, 'star requirements fit in the 21 stars there are')
   assert.ok(Math.max(...OUTFITS.map((o) => o.need.badges ?? 0)) <= 7, 'badge requirements fit in the 7 badges there are')
   assert.equal(outfitById('nope').id, DEFAULT_OUTFIT)
@@ -60,4 +60,22 @@ test('the chosen outfit is saved with the settings; junk values fall back to the
   const mem = new Map(); const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
   saveSettings({ ...DEFAULT_SETTINGS, outfit: 'aurora' }, st); assert.equal(loadSettings(st).outfit, 'aurora')
   assert.equal(sanitize({ outfit: 42 }).outfit, 'frost'); assert.equal(sanitize({ outfit: 'Bad Value!' }).outfit, 'frost'); assert.equal(sanitize({ outfit: '' }).outfit, 'frost')
+})
+
+test('the picker data: open, worn and what is still needed, with a distinct swatch per outfit', () => {
+  const d = describeOutfits('frost', withStars(2))
+  assert.equal(d.length, OUTFITS.length)
+  assert.deepEqual(d.map((o) => o.open), [true, false, false, false, false, false, false]) // (the last two are bought in the Locker)
+  assert.equal(d[0].current, true); assert.equal(d[1].current, false)
+  assert.equal(d[1].need, '6★ (you have 2)'); assert.equal(d[3].need, '1 challenge badge (you have 0)')
+  assert.equal(new Set(d.map((o) => o.swatch)).size, OUTFITS.length)
+  assert.ok(describeOutfits('gold', emptyProgress(), true).every((o) => o.open))
+  assert.match(outfitSwatch(OUTFITS[0]), /^hsl\(\d+ /)
+})
+
+test('newlyUnlocked lists exactly the outfits a run opened', () => {
+  assert.deepEqual(newlyUnlocked(withStars(5), withStars(6)).map((o) => o.id), ['ember'])
+  assert.deepEqual(newlyUnlocked(withStars(5), withStars(12)).map((o) => o.id), ['ember', 'aurora'])
+  assert.deepEqual(newlyUnlocked(withStars(6), withStars(6)), [])
+  assert.deepEqual(newlyUnlocked(withStars(5), withStars(12), true), [], 'with ?unlock=all nothing is new')
 })

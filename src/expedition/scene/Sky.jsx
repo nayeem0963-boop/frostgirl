@@ -6,7 +6,7 @@ export const SUN_DIR = new Vector3(-0.42, 0.36, 0.83).normalize() // low afterno
 export const FOG_COLOR = new Color('#c9d6e3')
 
 /** `colors` = {zenith, mid, horizon, sun} (hex). Defaults are the Frost expedition's sky. */
-export function Sky({ colors } = {}) {
+export function Sky({ colors, rig } = {}) { // `rig`: an object that receives the shader's uniforms as `rig.sky`, so a caller can recolour the sky every frame (the runner's twilight)
   const ref = useRef()
   const material = useMemo(() => new ShaderMaterial({
     side: BackSide,
@@ -46,6 +46,7 @@ export function Sky({ colors } = {}) {
         #include <colorspace_fragment>
       }`,
   }), [])
+  useEffect(() => { if (rig) rig.sky = material.uniforms }, [rig, material])
   useEffect(() => {
     if (!colors) return
     material.uniforms.uZenith.value.set(colors.zenith)

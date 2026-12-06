@@ -6,7 +6,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { ACESFilmicToneMapping, Color, PointsMaterial, BufferAttribute, BufferGeometry, CanvasTexture, SRGBColorSpace, Vector3 } from 'three'
 import { Sky } from '../expedition/scene/Sky.jsx'
 import { MountainMassif, preloadMassif } from '../expedition/scene/Distant.jsx'
-import { Snowfall } from '../expedition/scene/Atmosphere.jsx'
+import { WeatherRig, WeatherSnow, createAtmosphere } from './scene/Weather.jsx'
+import { Aurora } from './scene/Aurora.jsx'
 import { Ground } from './scene/Ground.jsx'
 import { Backdrop } from './scene/Backdrop.jsx'
 import { FinishGate } from './scene/FinishGate.jsx'
@@ -21,18 +22,31 @@ import { RunnerForest } from './scene/RunnerForest.jsx'
 import { slopeFor } from './scene/scenery.js'
 import { Obstacles } from './scene/Obstacles.jsx'
 import { Orbs } from './scene/Orbs.jsx'
+import { PowerOrbs } from './scene/PowerOrbs.jsx'
+import { Sparkles } from './scene/Sparkles.jsx'
+import { PowerAuras } from './scene/PowerAuras.jsx'
+import { Cape } from './scene/Cape.jsx'
+import { LockerScreen, MissionsScreen } from './LockerScreens.jsx'
+import { RunSummary } from './RunSummary.jsx'
+import { runSummary } from './summary.js'
+import { applyRun, buyCosmetic, claimAll, claimMission, claimable, claimableStars, describeMissions, equipCosmetic, loadLocker, runMetrics, saveLocker, MISSIONS } from './missions.js'
+import { describeCosmetics, equippedColor } from './cosmetics.js'
+import { PowerHud, WindCue } from './PowerHud.jsx'
+import { Hazards } from './scene/Hazards.jsx'
+import { trackRoll, windPhase } from './sim/hazards.js'
+import { powerHud, powerHudKey } from './power.js'
 import { RunnerAisha } from './scene/RunnerAisha.jsx'
 import { createSim, startRun, resetToReady, update, command, aheadOf } from './sim/sim.js'
 import { attachInput } from './sim/input.js'
 import { buzz, hapticsSupported } from './feel.js'
 import { createAudio } from './audio/engine.js'
 import { CHALLENGES, evaluateChallenge, progressLabel } from './challenges.js'
-import { nextLocked, nextOutfit, usableOutfit } from './outfits.js'
+import { describeOutfits, nextLocked, newlyUnlocked, outfitSwatch, usableOutfit } from './outfits.js'
 import { loadSettings, saveSettings, nextChoice, resolveReducedMotion, showHint, showButtons } from './settings.js'
 import { TIERS, TIER_DATA, FrameMeter, activeTier, loadTier, nextTierDown, saveTier, snowCount, startTier } from './quality.js'
 import { createBot, botStep } from './sim/bot.js'
 import { cameraFor, cameraTarget } from './sim/camera.js'
-import { bendTable, curveFor, lookShift } from './bend.js'
+import { bendTable, curveFor, curvature, lookShift } from './bend.js'
 import { createBend, patchScene } from './scene/bendMaterial.js'
 import './runner.css'
 
@@ -79,12 +93,13 @@ function Shadow({ sim }) {
 }
 
 /** Steps the sim, publishes UI state, and drives the chase camera. */
-function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onClose, onJump, haptics, reduceMotion, meter, adaptive, onDowngrade, audio, debug }) {
+function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onPower, onWind, onClose, onJump, haptics, reduceMotion, meter, adaptive, onDowngrade, audio, debug }) {
   const gl = useThree((st) => st.gl)
   const scene = useThree((st) => st.scene)
   const cam = useThree((st) => st.camera)
   useEffect(() => { if (debug) { debug.gl = gl; debug.scene = scene; debug.camera = cam } }, [gl, scene, cam, debug])
-  const last = useRef({ phase: '', score: -1, orbs: -1, paused: false })
+  const last = useRef({ phase: '', score: -1, orbs: -1, paused: false, power: '', wind: '' })
+  const feel = useRef({ roll: 0, landT: -1 }) // the camera's lean into the bend (smoothed) and the time since a boulder crashed down
   const pos = useRef(new Vector3(0, 2.7, 5.6))
   const look = useRef(new Vector3(0, 0.6, -9))
   const tgt = useMemo(() => ({}), [])
@@ -104,6 +119,7 @@ function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onClose, onJump, ha
       buzz(e, { enabled: haptics.current, auto: s.auto })
       audio.event(e, s) // sound: the same events, never in Auto play or when switched off
       if (e === 'nearMiss') onClose()
+      if (e === 'boulderLand') feel.current.landT = 0
       if (e === 'jump' && !s.auto) onJump()
     }
     s.events.length = 0 // keep the queue from growing
@@ -133,13 +149,34 @@ function Loop({ sim, bend, spiral, onPhase, onScore, onOrbs, onClose, onJump, ha
       camera.position.x += Math.sin(s.hitT * 120) * a
       camera.position.y += Math.cos(s.hitT * 97) * a * 0.7
     }
+    // the shield shattering: a little shake, a bit softer than the crash (skipped for reduced motion)
+    if (s.shieldBreakT >= 0 && s.shieldBreakT < 0.18 && !reduceMotion.current) {
+      const a = 0.045 * (1 - s.shieldBreakT / 0.18)
+      camera.position.x += Math.sin(s.shieldBreakT * 130) * a
+      camera.position.y += Math.cos(s.shieldBreakT * 101) * a * 0.7
+    }
+    // a boulder crashing down: a short thud (skipped for reduced motion)
+    const f = feel.current
+    if (f.landT >= 0) {
+      f.landT += dt
+      if (f.landT > 0.2) f.landT = -1
+      else if (!reduceMotion.current) { const a = 0.05 * (1 - f.landT / 0.2); camera.position.y += Math.sin(f.landT * 140) * a; camera.position.x += Math.cos(f.landT * 110) * a * 0.5 }
+    }
     camera.lookAt(look.current)
+    // the camera leans into the bend: a few degrees at most, from the same curvature the trail is drawn with (none with Reduce motion)
+    const kappa = curve.current.c && s.phase === 'running' ? curvature(curve.current.c, s.dist) : 0
+    f.roll += (trackRoll(kappa, s.speed * s.boost, reduceMotion.current) - f.roll) * (first.current ? 1 : 1 - Math.exp(-3 * dt))
+    if (f.roll) camera.rotateZ(-f.roll)
 
     const l = last.current
     if (l.phase !== s.phase || l.paused !== s.paused) { l.phase = s.phase; l.paused = s.paused; onPhase(s.phase, s.paused) }
     const score = Math.floor(s.dist)
     if (score !== l.score && (score - l.score >= 1 || score === 0)) { l.score = score; onScore(score) }
-    if (s.orbCount !== l.orbs) { l.orbs = s.orbCount; onOrbs(s.orbCount) }
+    if (s.orbPoints !== l.orbs) { l.orbs = s.orbPoints; onOrbs(s.orbPoints) } // the HUD counter shows orb points (orbs x the Aurora multiplier); the stars use the plain count
+    const items = powerHud(s.activePowerUps), pk = powerHudKey(items)
+    if (pk !== l.power) { l.power = pk; onPower(items) }
+    const wk = s.phase === 'running' ? `${windPhase(s.wind) ?? ''}${s.wind.dir}` : ''
+    if (wk !== l.wind) { l.wind = wk; onWind(wk && windPhase(s.wind) ? { phase: windPhase(s.wind), dir: s.wind.dir } : null) }
   })
   return null
 }
@@ -195,14 +232,14 @@ function HitBurst({ sim }) {
 }
 
 /** World 05: the fog closes in and takes a lilac tint while a bank of dream mist passes (sim.mist, see sim/mist.js). */
-function MistFog({ sim, theme }) {
-  const colors = useMemo(() => ({ base: new Color(theme.fog.color), mist: new Color(theme.mist.color ?? theme.fog.color) }), [theme])
+function MistFog({ sim, theme, rig }) { // (the fog it starts from is the one the weather rig left this frame: rig.fog, see scene/Weather.jsx)
+  const colors = useMemo(() => ({ mist: new Color(theme.mist.color ?? theme.fog.color) }), [theme])
   useFrame(({ scene }) => {
     const t = sim.current.mist
-    const r = fogAt(t, theme.fog, theme.mist)
+    const r = fogAt(t, rig.fog, theme.mist)
     if (!scene.fog) return
     scene.fog.near = r.near; scene.fog.far = r.far
-    scene.fog.color.copy(colors.base).lerp(colors.mist, t * 0.7)
+    scene.fog.color.copy(rig.fog.color).lerp(colors.mist, t * 0.7)
     if (scene.background?.isColor) scene.background.copy(scene.fog.color)
   })
   return null
@@ -216,35 +253,43 @@ function BendPatch({ bend }) {
   return null
 }
 
-function Scene({ sim, bend, quality, world, endless, outfit, onPhase, onScore, onOrbs, onClose, onJump, haptics, reduceMotion, highContrast, meter, adaptive, onDowngrade, audio, debug }) {
+function Scene({ sim, bend, quality, world, endless, outfit, look, onPhase, onScore, onOrbs, onPower, onWind, onClose, onJump, haptics, reduceMotion, highContrast, meter, adaptive, onDowngrade, audio, debug }) {
   const t = world.runner // this world's theme: src/worlds/runnerThemes.js (World 01 = the original look)
+  const rig = useMemo(() => createAtmosphere(), []) // what the weather rig fills in each frame: the sky's uniforms, the painted horizon, the fog
+  const lights = { hemi: useRef(), amb: useRef(), sun: useRef() }
+  const [t0] = useState(t) // the first world's colours only seed the sky, fog and lights: after that the weather rig eases them toward each world's palette (so choosing another world fades, never snaps)
   return (
     <>
-      <color attach="background" args={[t.fog.color]} />
-      <fog attach="fog" args={[t.fog.color, t.fog.near, t.fog.far]} />
-      <hemisphereLight args={[t.light.hemiSky, t.light.hemiGround, t.light.hemiIntensity]} />
-      <ambientLight intensity={t.light.ambientIntensity} color={t.light.ambient} />
-      <directionalLight position={SUN_POSITION} color={t.light.sun} intensity={t.light.sunIntensity} />
-      <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
-      {t.mist && <MistFog sim={sim} theme={t} />}
+      <color attach="background" args={[t0.fog.color]} />
+      <fog attach="fog" args={[t0.fog.color, t0.fog.near, t0.fog.far]} />
+      <hemisphereLight ref={lights.hemi} args={[t0.light.hemiSky, t0.light.hemiGround, t0.light.hemiIntensity]} />
+      <ambientLight ref={lights.amb} intensity={t0.light.ambientIntensity} color={t0.light.ambient} />
+      <directionalLight ref={lights.sun} position={SUN_POSITION} color={t0.light.sun} intensity={t0.light.sunIntensity} />
+      <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onPower={onPower} onWind={onWind} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
+      <WeatherRig sim={sim} theme={t} rig={rig} lights={lights} reduceMotion={reduceMotion} />
+      {t.mist && <MistFog sim={sim} theme={t} rig={rig} />}
       {t.gust && <Gusts sim={sim} gust={t.gust} />}
       <BendPatch bend={bend} />
-      <group userData={{ noBend: true }}><Sky colors={t.sky} /></group>
+      <group userData={{ noBend: true }}><Sky colors={t0.sky} rig={rig} /><Aurora sim={sim} reduceMotion={reduceMotion} /></group>
       <Ground sim={sim} theme={t} />
       <Obstacles sim={sim} highContrast={highContrast} />
       {!endless && <FinishGate sim={sim} />}
       <group userData={{ noBend: true }}><Shadow sim={sim} /></group>
       <HitBurst sim={sim} />
-      <group userData={{ noBend: true }}><Snowfall count={snowCount(t, quality)} paused={false} color={t.snow.color} /></group>
+      <group userData={{ noBend: true }}><WeatherSnow sim={sim} count={snowCount(t, quality)} color={t.snow.color} reduceMotion={reduceMotion} mood={t.mood?.snow} /></group>
       <Suspense fallback={null}>
-        <RunnerForest sim={sim} quality={quality} slope={slopeFor(t)} />
+        <RunnerForest sim={sim} quality={quality} slope={slopeFor(t)} tint={t.mood?.tint} />
         <group userData={{ noBend: true }}><RunnerAisha sim={sim} debug={debug} outfit={outfit} /></group>
         <Orbs sim={sim} />
+        <PowerOrbs sim={sim} />
+        <Hazards sim={sim} />
+        <Sparkles sim={sim} quality={quality} reduceMotion={reduceMotion} trailColor={look.trail} motes={t.mood?.motes} />
+        <group userData={{ noBend: true }}><PowerAuras sim={sim} quality={quality} reduceMotion={reduceMotion} shieldColor={look.shield} /><Cape sim={sim} color={look.cape} reduceMotion={reduceMotion} /></group>
         {t.hazards?.wolf && <Wolves sim={sim} />}
         <Ready />
       </Suspense>
       <Suspense fallback={null}>
-        <group userData={{ noBend: true }}>{t.backdrop ? <Backdrop url={world.background} crop={t.backdrop.crop} sim={t.mist ? sim : null} /> : <MountainMassif world={FLAT_WORLD} />}</group>
+        <group userData={{ noBend: true }}>{t.backdrop ? <Backdrop url={world.background} crop={t.backdrop.crop} sim={t.mist ? sim : null} rig={rig} /> : <MountainMassif world={FLAT_WORLD} />}</group>
       </Suspense>
     </>
   )
@@ -261,6 +306,34 @@ const PAD = [ // on-screen buttons: lane changes on one side, jump and slide on 
   { side: 'act', keys: [{ cmd: 'jump', label: 'JUMP', aria: 'Jump' }, { cmd: 'duck', label: 'SLIDE', aria: 'Slide' }] },
 ]
 
+/** Settings rows: a switch row (on/off) and a choice row (tap to cycle, or to open a screen). Both are whole-row buttons, 46 px tall. */
+function SwitchRow({ label, on, onChange, testid }) {
+  return (
+    <li><button className="runner-row" role="switch" aria-checked={on} data-testid={testid} onClick={onChange}>
+      <span className="runner-row-label">{label}</span><span className="runner-switch" aria-hidden="true" />
+    </button></li>
+  )
+}
+function ChoiceRow({ label, value, onClick, testid, title, lead }) {
+  return (
+    <li><button className="runner-row" data-testid={testid} title={title} onClick={onClick}>
+      <span className="runner-row-label">{label}</span>
+      <span className="runner-row-value">{lead}{value}<b aria-hidden="true">›</b></span>
+    </button></li>
+  )
+}
+
+/** End-of-run notice: an outfit just opened. Shows its swatch and a Wear button (it is only worn if the player taps it). */
+function NewOutfit({ outfits, wear }) {
+  return outfits.map((o) => (
+    <p key={o.id} className="runner-newoutfit" role="status" data-testid="new-outfit">
+      <i className="runner-swatch" style={{ background: outfitSwatch(o) }} aria-hidden="true" />
+      <span>New outfit: <b>{o.name}</b></span>
+      <button className="runner-wear" onClick={() => wear(o.id)}>Wear</button>
+    </p>
+  ))
+}
+
 function Stars({ n, big }) {
   return (
     <span className={big ? 'stars stars-big' : 'stars'} aria-hidden="true">
@@ -274,6 +347,15 @@ export default function RunnerGame() {
   const [progress, setProgress] = useState(() => loadProgress()) // saved per-world bests and stars (progress.js)
   const [world, setWorld] = useState(() => pickWorld(window.location.search, progress))
   const unlockAll = useMemo(() => unlockAllRequested(), [])
+  const [locker, setLocker] = useState(() => loadLocker()) // missions, mission stars, bought cosmetics and what is equipped (missions.js)
+  const lockerRef = useRef(locker)
+  const [lockTab, setLockTab] = useState('OUTFIT')
+  const updateLocker = useCallback((next) => { lockerRef.current = next; setLocker(next); saveLocker(next) }, [])
+  const [claimNote, setClaimNote] = useState('') // "+✦20" after a claim (Missions screen)
+  const claimOne = useCallback((id) => { const before = lockerRef.current; const next = claimMission(before, id); if (next !== before) { updateLocker(next); setClaimNote(`+✦${next.stars - before.stars} · you have ✦${next.stars}`) } }, [updateLocker])
+  const claimEverything = useCallback(() => { const r = claimAll(lockerRef.current); if (r.stars > 0) { updateLocker(r.locker); setClaimNote(`+✦${r.stars} · you have ✦${r.locker.stars}`) } }, [updateLocker])
+  const outfitProgress = useMemo(() => ({ ...progress, owned: locker.owned }), [progress, locker.owned]) // what the outfit rules read: level progress and the outfits bought
+  const look = useMemo(() => ({ trail: equippedColor(locker, 'TRAIL'), shield: equippedColor(locker, 'SHIELD_STYLE') ?? '#7fd6ff', cape: equippedColor(locker, 'CAPE_COLOR') }), [locker])
   useMemo(() => { if (!world.runner.backdrop) preloadMassif() }, [world.runner.backdrop]) // only World 01 draws the 3D massif (3.9 MB): the other worlds use a painted backdrop and never download it
   const [screen, setScreen] = useState('start') // 'start' | 'worlds' (the world-select screen)
   if (!sim.current) { sim.current = createSim(1, world.runner); sim.current.phase = 'ready'; sim.current.anim = 'idle' }
@@ -281,6 +363,8 @@ export default function RunnerGame() {
   const [paused, setPaused] = useState(false)
   const [score, setScore] = useState(0)
   const [orbs, setOrbs] = useState(0)
+  const [power, setPower] = useState([]) // running power-ups for the HUD chips (power.js powerHud)
+  const [wind, setWind] = useState(null) // a gust coming or blowing: { phase: 'warn' | 'blow', dir } for the HUD arrow
   const [endless, setEndless] = useState(false) // Endless mode: this world's obstacles with no finish line (opens once the world is finished)
   const endlessRef = useRef(false)
   const [close, setClose] = useState(0) // counts 'Close!' pops (a near miss: an obstacle passed within a hand's width)
@@ -304,7 +388,7 @@ export default function RunnerGame() {
   // Quality tier: 'auto' starts from what the screen suggests (or lower, if this device was measured to need it) and steps down when
   // frames are slow (quality.js); a manual Graphics choice, or ?tier=high|low|min in the URL, is exact. ?fps shows a live readout.
   const flags = useMemo(() => { const p = new URLSearchParams(window.location.search); const t = p.get('tier'); return { fps: p.has('fps'), tier: TIERS.includes(t) ? t : null, adapt: p.has('adapt'), debug: p.has('debug') } }, [])
-  const outfit = useMemo(() => usableOutfit(settings.outfit, progress, unlockAll), [settings.outfit, progress, unlockAll]) // locked outfits fall back to Frost
+  const outfit = useMemo(() => usableOutfit(settings.outfit, outfitProgress, unlockAll), [settings.outfit, outfitProgress, unlockAll]) // locked outfits fall back to Frost
   const [autoTier, setAutoTier] = useState(() => startTier(detectQuality(), loadTier()))
   const quality = flags.tier ?? activeTier(settings.quality, autoTier)
   const meter = useMemo(() => new FrameMeter(), [])
@@ -409,14 +493,16 @@ export default function RunnerGame() {
       hitAt.current = performance.now()
       const prevEndless = progressRef.current.worlds[world.id]?.bestEndless ?? 0
       const ch = s.endless ? null : evaluateChallenge(world.id, { completed: done, endless: false, orbs: s.orbCount, seen: s.orbsSeen, tally: s.tally })
+      const newOutfitsOf = (sm, dn, c) => { const before = progressRef.current; const after = sm.endless ? recordEndless(before, world.id, { distance: sm.dist }) : recordRun(before, world.id, { distance: sm.dist, orbs: sm.orbCount, completed: dn, stars: sm.stars, challenge: c?.done === true }); return newlyUnlocked(before, after, unlockAll) }
+      const mr = applyRun(lockerRef.current, runMetrics(s)); updateLocker(mr.locker) // missions count real runs only (Auto play never gets here)
       const chNew = !!ch?.done && !progressRef.current.worlds[world.id]?.challenge
-      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew })
+      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, points: s.orbPoints, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew, newOutfits: newOutfitsOf(s, done, ch), missionsDone: mr.done.map((id) => MISSIONS.find((m) => m.id === id)), summary: runSummary(s, world.runner, world.id) })
       setProgress((prev) => { const next = s.endless ? recordEndless(prev, world.id, { distance: s.dist }) : recordRun(prev, world.id, { distance: s.dist, orbs: s.orbCount, completed: done, stars: s.stars, challenge: ch?.done === true }); saveProgress(next); return next })
       overTimer.current = setTimeout(() => setShowOver(true), done ? DONE_DELAY : OVER_DELAY) // let the impact / the celebration play out first
     } else {
       setShowOver(false)
     }
-  }, [startAuto, world.id])
+  }, [startAuto, world.id, world.runner, unlockAll, updateLocker])
   useEffect(() => () => { clearTimeout(overTimer.current); clearTimeout(autoTimer.current) }, [])
 
   useEffect(() => {
@@ -428,7 +514,7 @@ export default function RunnerGame() {
         onKey: (e) => {
           const s = sim.current
           if (s.auto && e.code === 'Escape') { if (!e.repeat) exitAuto(); return true } // Esc leaves Auto play
-          if (s.phase === 'ready' && (screenRef.current === 'worlds' || screenRef.current === 'settings')) { if (e.code === 'Escape' && !e.repeat) setScreen('start'); return e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' } // the world list is a menu: Esc closes it; Enter/Space never start a run behind it
+          if (s.phase === 'ready' && (screenRef.current === 'worlds' || screenRef.current === 'settings' || screenRef.current === 'outfits' || screenRef.current === 'missions' || screenRef.current === 'locker')) { if (e.code === 'Escape' && !e.repeat) setScreen(screenRef.current === 'outfits' ? 'settings' : 'start'); return e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' } // the world list is a menu: Esc closes it; Enter/Space never start a run behind it
           if (e.code === 'KeyM') { if (!e.repeat) change({ sound: !soundRef.current }); return true } // M mutes / unmutes
           if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) togglePause(); return true }
           if (s.auto) return false // watch-only: every other key is ignored by command()
@@ -459,13 +545,15 @@ export default function RunnerGame() {
         camera={{ fov: 58, near: 0.1, far: 7000, position: [0, 2.7, 5.6] }}
         gl={glConfig}
       >
-        <Scene sim={sim} bend={bend} quality={quality} world={world} endless={endless} outfit={outfit} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} onPhase={onPhase} onScore={setScore} onOrbs={setOrbs} onClose={onClose} onJump={onJump} haptics={hapticsRef} reduceMotion={reduceRef} highContrast={settings.highContrast} debug={debug} />
+        <Scene sim={sim} bend={bend} quality={quality} world={world} endless={endless} outfit={outfit} look={look} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} onPhase={onPhase} onScore={setScore} onOrbs={setOrbs} onPower={setPower} onWind={setWind} onClose={onClose} onJump={onJump} haptics={hapticsRef} reduceMotion={reduceRef} highContrast={settings.highContrast} debug={debug} />
       </Canvas>
 
       {close > 0 && phase === 'running' && <span key={close} className="runner-close" aria-hidden="true" data-testid="close-call">Close!</span>}
+      {phase === 'running' && <PowerHud items={power} />}
+      {phase === 'running' && wind && <WindCue wind={wind} />}
       <div className="runner-hud" aria-live="polite">
         <span className="runner-score">{score} m</span>
-        <span className="runner-orbs" aria-label={`${orbs} orbs`}><i aria-hidden="true" />{orbs}</span>
+        <span className="runner-orbs" aria-label={`${orbs} orb points`}><i aria-hidden="true" />{orbs}</span>
         {saved.best > 0 && !auto && <span className="runner-best">Best {saved.best} m</span>}
         {auto && <span className="runner-auto" data-testid="auto-badge">Auto play</span>}
         {auto && <button className="runner-stop" onClick={exitAuto}>Stop</button>}
@@ -506,12 +594,14 @@ export default function RunnerGame() {
       {loaded && phase === 'ready' && screen === 'start' && (
         <div className="runner-screen" data-screen="start">
           <h1>Frost</h1>
-          <p className="runner-tag">Run the snowy trail with Aisha</p>
+          <p className="runner-tag" data-testid="world-tagline">{world.runner.mood?.tagline ?? 'Run the snowy trail with Aisha'}</p>
           <p className="runner-level" data-testid="level-info">{world.name} · {finish} m{settings.difficulty !== 'normal' && <> · {settings.difficulty}</>}{saved.stars > 0 && <> · <Stars n={saved.stars} /></>}{saved.best > 0 && saved.stars === 0 && <> · best {saved.best} m</>}</p>
           <button className="runner-btn" onClick={startLevel} autoFocus>Start run</button>
           {endlessOpen(progress, world.id, unlockAll) && <button className="runner-btn runner-btn-alt" onClick={startEndless} data-testid="endless-start">Endless{saved.bestEndless > 0 ? ` · best ${saved.bestEndless} m` : ''}</button>}
           <button className="runner-btn runner-btn-alt" onClick={startAuto}>Auto play</button>
           <button className="runner-btn runner-btn-alt" onClick={() => setScreen('worlds')}>Worlds</button>
+          <button className="runner-btn runner-btn-alt" onClick={() => setScreen('missions')} data-testid="missions-btn">Missions{claimable(locker) > 0 ? ` · ${claimable(locker)} to claim` : ''}</button>
+          <button className="runner-btn runner-btn-alt" onClick={() => setScreen('locker')} data-testid="locker-btn">Locker · ✦ {locker.stars}</button>
           <button className="runner-btn runner-btn-alt" onClick={() => setScreen('settings')}>Settings</button>
           <p className="runner-hint">Auto play: watch Aisha run by herself</p>
           <ul className="runner-help">
@@ -548,21 +638,70 @@ export default function RunnerGame() {
       )}
 
       {loaded && phase === 'ready' && screen === 'settings' && (
-        <div className="runner-screen" data-screen="settings">
+        <div className="runner-screen runner-settings-screen" data-screen="settings">
           <h2>Settings</h2>
-          <ul className="runner-settings">
-            {hapticsSupported() && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.haptics} onClick={() => change({ haptics: !settings.haptics })}>Vibration: {settings.haptics ? 'on' : 'off'}</button></li>}
-            {audio.supported && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.music} data-testid="music-switch" onClick={() => change({ music: !settings.music })}>Music: {settings.music ? 'on' : 'off'}</button></li>}
-            {audio.supported && <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.sound} data-testid="sound-switch" onClick={() => change({ sound: !settings.sound })}>Sound: {settings.sound ? 'on' : 'off'}</button></li>}
-            <li><button className="runner-btn runner-btn-alt" data-testid="outfit" onClick={() => change({ outfit: nextOutfit(outfit.id, progress, unlockAll).id })} title={nextLocked(progress, unlockAll) ? `Next outfit: ${nextLocked(progress, unlockAll).outfit.name} at ${nextLocked(progress, unlockAll).text}` : 'All outfits unlocked'}>Outfit: {outfit.name}{nextLocked(progress, unlockAll) ? ` · next: ${nextLocked(progress, unlockAll).text.replace(/ \(you have \d+\)/, '')}` : ''}</button></li>
-            <li><button className="runner-btn runner-btn-alt" data-testid="difficulty" onClick={() => change({ difficulty: nextChoice('difficulty', settings.difficulty) })}>Difficulty: {settings.difficulty}</button></li>
-            <li><button className="runner-btn runner-btn-alt" onClick={() => change({ motion: nextChoice('motion', settings.motion) })}>Reduce motion: {settings.motion}</button></li>
-            <li><button className="runner-btn runner-btn-alt" onClick={() => change({ quality: nextChoice('quality', settings.quality) })}>Graphics: {settings.quality}{settings.quality === 'auto' ? ` (${quality})` : ''}</button></li>
-            <li><button className="runner-btn runner-btn-alt" data-testid="buttons-setting" onClick={() => change({ buttons: nextChoice('buttons', settings.buttons) })}>On-screen buttons: {settings.buttons}{settings.buttons === 'auto' ? ` (${showButtons(settings, COARSE_POINTER) ? 'on' : 'off'})` : ''}</button></li>
-            <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.leftHanded} onClick={() => change({ leftHanded: !settings.leftHanded })}>Left-handed layout: {settings.leftHanded ? 'on' : 'off'}</button></li>
-            <li><button className="runner-btn runner-btn-alt" role="switch" aria-checked={settings.highContrast} onClick={() => change({ highContrast: !settings.highContrast })}>High-contrast obstacles: {settings.highContrast ? 'on' : 'off'}</button></li>
-          </ul>
+          <div className="runner-sgroups">
+            <section className="runner-sgroup" aria-label="Audio and feel">
+              <h3>Audio &amp; feel</h3>
+              <ul className="runner-settings">
+                {hapticsSupported() && <SwitchRow label="Vibration" on={settings.haptics} onChange={() => change({ haptics: !settings.haptics })} testid="haptics-switch" />}
+                {audio.supported && <SwitchRow label="Music" on={settings.music} onChange={() => change({ music: !settings.music })} testid="music-switch" />}
+                {audio.supported && <SwitchRow label="Sound" on={settings.sound} onChange={() => change({ sound: !settings.sound })} testid="sound-switch" />}
+              </ul>
+            </section>
+            <section className="runner-sgroup" aria-label="Play">
+              <h3>Play</h3>
+              <ul className="runner-settings">
+                <ChoiceRow label="Outfit" value={outfit.name} testid="outfit" lead={<i className="runner-swatch runner-swatch-sm" style={{ background: outfitSwatch(outfit) }} aria-hidden="true" />} onClick={() => setScreen('outfits')} title={nextLocked(progress, unlockAll) ? `Next outfit: ${nextLocked(progress, unlockAll).outfit.name} at ${nextLocked(progress, unlockAll).text}` : 'All outfits unlocked'} />
+                <ChoiceRow label="Difficulty" value={settings.difficulty} testid="difficulty" onClick={() => change({ difficulty: nextChoice('difficulty', settings.difficulty) })} />
+                <ChoiceRow label="Graphics" value={`${settings.quality}${settings.quality === 'auto' ? ` (${quality})` : ''}`} testid="graphics-setting" onClick={() => change({ quality: nextChoice('quality', settings.quality) })} />
+              </ul>
+            </section>
+            <section className="runner-sgroup" aria-label="Accessibility and controls">
+              <h3>Accessibility &amp; controls</h3>
+              <ul className="runner-settings">
+                <ChoiceRow label="Reduce motion" value={settings.motion} testid="motion-setting" onClick={() => change({ motion: nextChoice('motion', settings.motion) })} />
+                <ChoiceRow label="On-screen buttons" value={`${settings.buttons}${settings.buttons === 'auto' ? ` (${showButtons(settings, COARSE_POINTER) ? 'on' : 'off'})` : ''}`} testid="buttons-setting" onClick={() => change({ buttons: nextChoice('buttons', settings.buttons) })} />
+                <SwitchRow label="Left-handed layout" on={settings.leftHanded} onChange={() => change({ leftHanded: !settings.leftHanded })} testid="lefthanded-switch" />
+                <SwitchRow label="High-contrast obstacles" on={settings.highContrast} onChange={() => change({ highContrast: !settings.highContrast })} testid="contrast-switch" />
+              </ul>
+            </section>
+          </div>
           <button className="runner-btn" onClick={() => setScreen('start')} autoFocus>Back</button>
+        </div>
+      )}
+
+      {loaded && phase === 'ready' && screen === 'missions' && (
+        <MissionsScreen missions={describeMissions(locker)} stars={locker.stars} ready={{ count: claimable(locker), stars: claimableStars(locker) }} note={claimNote} onClaim={claimOne} onClaimAll={claimEverything} onBack={() => { setClaimNote(''); setScreen('start') }} />
+      )}
+
+      {loaded && phase === 'ready' && screen === 'locker' && (
+        <LockerScreen items={describeCosmetics(locker, outfit.id, progress, unlockAll)} stars={locker.stars} tab={lockTab} setTab={setLockTab}
+          onBuy={(c) => updateLocker(buyCosmetic(lockerRef.current, c.id))}
+          onEquip={(c) => (c.category === 'OUTFIT' ? change({ outfit: c.assetKey }) : updateLocker(equipCosmetic(lockerRef.current, c.id)))}
+          onOutfitSettings={() => setScreen('settings')} onBack={() => setScreen('start')} />
+      )}
+
+      {loaded && phase === 'ready' && screen === 'outfits' && (
+        <div className="runner-screen runner-outfits" data-screen="outfits">
+          <h2>Outfit</h2>
+          <p className="runner-hint">Cosmetic only · same speed and size for every outfit</p>
+          <ul className="runner-outfit-list">
+            {describeOutfits(outfit.id, outfitProgress, unlockAll).map((o) => (
+              <li key={o.outfit.id}>
+                <button
+                  className={`runner-outfit${o.current ? ' current' : ''}${o.open ? '' : ' locked'}`} data-outfit={o.outfit.id} data-testid={`outfit-${o.outfit.id}`}
+                  disabled={!o.open} aria-pressed={o.current} onClick={() => change({ outfit: o.outfit.id })}
+                >
+                  <i className="runner-swatch" style={{ background: o.swatch }} aria-hidden="true" />
+                  <span className="runner-outfit-name">{o.outfit.name}</span>
+                  <span className="runner-outfit-meta">{o.current ? '✓ Wearing' : o.open ? 'Tap to wear' : `🔒 ${o.need}`}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button className="runner-btn runner-btn-alt" onClick={() => setScreen('locker')} data-testid="outfits-to-locker">Locker · buy outfits with ✦</button>
+          <button className="runner-btn" onClick={() => setScreen('settings')} autoFocus>Done</button>
         </div>
       )}
 
@@ -584,9 +723,12 @@ export default function RunnerGame() {
           <h2>{outcome.hit === 'wolf' ? 'The wolf got you' : outcome.hit === 'shard' ? 'Crushed by a crystal' : outcome.hit === 'hole' ? 'You fell through the ice' : outcome.hit === 'ridge' ? 'You tripped on the fallen pine' : 'You hit the ice'}</h2>
           <p className="runner-label">Distance</p>
           <p className="runner-final">{outcome.distance}<small> m</small></p>
-          <p className="runner-tag">{outcome.endless ? 'Endless run' : `of ${finish} m · ${Math.floor((outcome.distance / finish) * 100)}%`}</p>
+          {outcome.endless && <p className="runner-tag">Endless run</p>}
           <p className="runner-orbs-final"><i aria-hidden="true" />{outcome.orbs} {outcome.orbs === 1 ? 'orb' : 'orbs'}{!outcome.endless && saved.bestOrbs > 0 && outcome.orbs >= saved.bestOrbs ? ' · best!' : ''}</p>
+          {outcome.points !== outcome.orbs && <p className="runner-tag" data-testid="orb-points">{outcome.points} orb points with Aurora ×2</p>}
           <p className="runner-tag">{outcome.endless ? (outcome.newBest ? 'New best!' : `Best ${saved.bestEndless ?? 0} m`) : (saved.best > 0 && outcome.distance >= saved.best ? 'New best!' : `Best ${saved.best} m`)}</p>
+          <RunSummary summary={outcome.summary} missionsDone={outcome.missionsDone} readyStars={claimableStars(locker)} readyCount={claimable(locker)} onClaim={claimEverything} />
+          {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}
           <button className="runner-btn" onClick={start} autoFocus>Restart</button>
           <button className="runner-btn runner-btn-alt runner-menu" onClick={toMenu}>Menu</button>
           <p className="runner-hint">Enter · Space · R</p>
@@ -598,8 +740,11 @@ export default function RunnerGame() {
           <p className="runner-world">{world.name}</p>
           <p className="runner-stars" aria-label={`${outcome.stars} of 3 stars`}><Stars n={outcome.stars} big /></p>
           <p className="runner-orbs-final"><i aria-hidden="true" />{outcome.orbs} / {outcome.seen} orbs</p>
+          {outcome.points !== outcome.orbs && <p className="runner-tag" data-testid="orb-points">{outcome.points} orb points with Aurora ×2</p>}
           <p className="runner-tag">{outcome.distance} m · best {saved.stars}★</p>
           {outcome.challenge && <p className="runner-tag runner-challenge" data-testid="challenge-result" data-done={outcome.challenge.done}>{outcome.challenge.done ? '◆' : '◇'} {outcome.challenge.text} · {outcome.challenge.done ? (outcome.challengeNew ? 'done!' : 'done') : progressLabel(outcome.challenge)}</p>}
+          <RunSummary summary={outcome.summary} missionsDone={outcome.missionsDone} readyStars={claimableStars(locker)} readyCount={claimable(locker)} onClaim={claimEverything} />
+          {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}
           <button className="runner-btn" onClick={startLevel} autoFocus>Play again</button>
           <button className="runner-btn runner-btn-alt runner-menu" onClick={toMenu}>Menu</button>
           {nextWorldId(world.id, worldIds) && <button className="runner-btn runner-btn-alt runner-next" onClick={() => selectWorld(nextWorldId(world.id, worldIds))}>Next world</button>}

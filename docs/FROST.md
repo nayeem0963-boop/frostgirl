@@ -1,3 +1,188 @@
+# Frost — Phase 7.7: one star economy, run summary, Locker/Settings sync, world moods, high contrast
+
+Requested: clear stars and unlocks, mission payouts that show at once, a trustworthy "90 % of the orbs" count and a run summary, one outfit in Locker and Settings, a live preview, stronger high-contrast obstacles, and distinct moods for Worlds 01-07, without touching hitboxes, movement, obstacle layout or bot determinism.
+
+## What was already right, and what was wrong
+- Orbs: the sim already counted collected (`orbCount`) and spawned (`orbsSeen`), and World 01's challenge and the star thresholds (50 % / 75 %) already used them. Added `orbsMissed` (orbs that went past untaken) so a **crash** summary can say "of the orbs she reached" instead of dividing by orbs still ahead; `summary.js orbTally/runSummary` reads them. A finished level uses all the level's orbs, so its % is exactly what the challenge measures (a test pins that).
+- Worlds already had distinct sky/fog/light/ground/trail palettes. New in `runnerThemes.js` per world: `mood {tagline, tint, snow multipliers, motes}`. Scene reads it (pines take a tint, snow falls/drifts/sizes per world, ambient glints, tagline on the start screen). Nothing in the sim reads it (a test compares layouts with and without).
+- The weather rig used to snap to a new world's colours (the sky, fog and lights were re-created from the new theme). They are seeded from the first world only and the rig now eases every colour and distance toward the current world's palette (about a second), so choosing another world fades. The ground/trail textures, painted horizon and the pines' geometry still switch at once.
+- Locker bug: items with a progress requirement (e.g. Ember, 6 level stars) showed "Buy ✦0" with 0 stars. `describeCosmetics` now gives each item a `state` (equipped, owned, buy, poor, earn) and a `hint`; the row shows exactly one honest thing: Equip / Buy ✦n / "✦n · k more ✦" / "needs 6★ (you have 2)". A ✦ star never buys a ★ outfit.
+
+## What changed
+- **Economy**: follow-up missions (5 of them) appear when the previous is claimed (progress is tracked from the start, so one may already be done); "Claim all"; "+✦n · you have ✦m" note; the claim button is also on the end-of-run summary; Missions list sorts ready, in progress, claimed. One wallet: Missions header, Locker header and the start-screen Locker button all read the same saved locker.
+- **Summary** (`RunSummary.jsx`): distance / target with metres to go, orbs with ticks at 50 % / 75 % (stars) and the 90 % challenge for World 01, stars earned (or "finish the level to earn"), missions completed this run, claim button. Endless shows orbs only.
+- **Outfit sync**: both screens write the same `settings.outfit`; the Settings picker links to the Locker and the Locker's outfit tab links to Settings; e2e checks both directions.
+- **Preview**: the four tabs are a loadout strip showing what is worn (disc, trail motes, ring, cape panel); tapping or focusing any item, even a locked one, previews it there ("tap again to wear/buy"). Equipped items also draw live: outfit, cape, shield ring, boot trail.
+- **High contrast** (`contrast.js`): obstacles were a pale peach under amber emission. Now a dark body with a strong amber glow (saturated orange against snow and sky), footprint 30 % larger, glow and body lighten as the evening comes (sim `lightingT`), same on the low tier (no extra draw call, one material).
+
+## Not changed (protected)
+Hitboxes, speed, lanes, jump/glide, obstacle layout invariants, power-up timers; bot runs are the same (tests/economy.test.js).
+
+## Checked
+`npm test` 295 pass (tests/economy.test.js: orb tally and summary, crash summary, challenge % equals summary %, follow-up missions, no "Buy ✦0", mood invariance, high-contrast look). e2e `ONLY=economy` 20/20. Screenshots of the Locker, a crash summary, High contrast (low tier, day and twilight) and World 07.
+
+## Not verified
+Real phones (feel, frame rate, motes and tint in twilight on every world), colour-blind testing of the amber, the star/price balance, and the moods' look on all seven worlds beyond the fog colours and the screenshots I looked at.
+
+# Frost — Phase 7.6: missions and the cosmetic Locker
+
+Requested: a missions tracker and a cosmetic locker (outfits, boot trails, shield styles, cape colours) with a star currency, persisted, with mission events tracked in the pure sim and no effect on hitboxes, physics or balance.
+
+## Where it lives
+- Sim: `sim.stats {rushSmashes, shieldBlocks, nearMisses}` (counted in the fixed step, reset by `startRun`); orbs, power-ups and distance reuse `orbCount`, `powerCount`, `dist`. `missions.js` `runMetrics(sim)` turns a finished run into numbers.
+- `missions.js`: 10 missions (SINGLE_RUN keeps the best run, CUMULATIVE adds up, SKILL = best run about skill), claim, buy, equip, defensive `sanitizeLocker`, save under `frost-runner-locker-v1` (stars, mission progress, owned ids, equipped ids). `cosmetics.js`: the catalogue and `describeCosmetics` (the `CosmeticItem` shape, derived `unlocked`/`equipped`).
+- UI: `LockerScreens.jsx` (Missions, Locker with four tabs) reached from the start screen; end-of-run panel names missions that just completed.
+- Looks: `scene/Cape.jsx` (one small mesh rewritten in place), shield colour in `PowerAuras.jsx`, boot trail motes in the existing `Sparkles.jsx` pool (no extra draw call), outfits through the existing outfit shader.
+
+## Decisions / deviations
+- Wallet stars (✦) are separate from level stars (★). Level stars and badges still unlock the first five outfits exactly as before; two new outfits (Orchid 40, Meadow 60) are bought. Outfit equip stays in Settings (`settings.outfit`) so there is one source of truth.
+- Only real runs report (Auto play never reaches the mission code). Missions are a fixed list, claimed by hand, so nothing depends on a clock.
+- The "cape/scarf" is a short cape panel hanging from her shoulders (a scarf streaming backwards is invisible from the chase camera). It is cosmetic geometry with no collision; Reduce motion hangs it still, boot trail is off with Reduce motion.
+- `?unlock=all` still opens outfits; it does not give free trails, capes or shields.
+
+## Checked
+`npm test` 288 pass (tests/missions.test.js: mission rules, claim-once, buy/equip, sanitize, persistence, sim tallies deterministic). e2e `ONLY=locker` 8/8.
+
+## Not verified
+Real phones (feel, frame rate, the cape's look in motion and in twilight), balance of mission rewards vs prices (guessed: about 180 stars of missions vs 335 of items), the flat cape shape is plain.
+
+# Frost — Phase 7.5: dynamic weather and lighting (day, dusk, twilight, aurora, snow squalls)
+
+Requested: the run moves from day into twilight with aurora skies and weather-driven snow, state in the sim, interpolated in the render layer, Reduce motion respected, no change to movement, obstacle layout or power-up timers.
+
+## Where it lives
+- `src/runner/sim/weather.js` pure rules; `sim/sim.js` holds `lightingT` (0..1), `lightingPhase`, `weatherType`, `weatherTimer`, `squall`, `auroraIntensity` and steps them after the hazards (`stepWeather`). Its own seeded stream (`wx.rand`, salt in `WEATHER`), so obstacle layout, power-ups and hazards are unchanged.
+- `scene/Weather.jsx` (`WeatherRig` eases scene fog, background, sky uniforms, hemisphere/ambient/directional lights and the backdrop tint in `useFrame`; `WeatherSnow` is the single pooled Points, replacing the old snowfall), `scene/Aurora.jsx` (one mesh, hidden at zero), `Sky.jsx` / `Backdrop.jsx` take a `rig`, `runnerThemes.js` has an `aurora` base level per world.
+
+## Decisions
+- Cycle: a level is day for its first 18%, twilight from 80% (smooth S between); Endless is a triangle wave over 3600 m each way. Palette: day -> dusk -> twilight, world colours blended 65% toward generic dusk/twilight palettes so every world stays itself.
+- Squalls: first at 30-50 s, then every 35-60 s, 8-12 s long, eased in and out; more, bigger, faster flakes and the fog far plane closes by up to 25% (never under 160 m).
+- Aurora: target = max(world base, 0.65 x twilight ramp), +0.35 while `scoreMultiplier > 1`; eased 0.8/s. Pure presentation, the multiplier's timer and scoring are untouched.
+- Readability: lights never fall below 70% of the day budget (test + e2e), fog colour follows the sky so the horizon stays clean.
+- Reduce motion: light change capped at 60% and slower easing, squalls x0.4, snow fall/drift x0.45, density x0.6, aurora x0.6 and static.
+- No per-frame allocations: preallocated colours blended in place, `setDrawRange` for density, shared geometry/material.
+
+## Measured / checked
+- `npm test` 280/280 (9 new in `tests/weather.test.js`: determinism, layout unaffected, smoothness, light budget, squall schedule).
+- e2e `ONLY=weather` 8/8 (day -> dusk -> twilight values, aurora visible, squall flakes/fog, new run eases back, Reduce motion calmer).
+
+## Not verified
+Feel and readability on real phones, frame rate on real devices (the aurora adds one draw call while visible; checked only on a software renderer), colours on different displays.
+
+# Frost — Phase 7.4: spiral hazards (centrifugal drift, wind gusts, falling ice boulders, crevasses)
+
+Requested: spiral-mountain physics and a dynamic hazard system, all in the pure fixed-step simulation, deterministic for bot runs. Everything is in the sim; the scene only draws it.
+
+## Where it lives
+- `src/runner/sim/hazards.js` the pure rules (curvature of the world's spiral, drift target, camera roll, wind timing and swell, boulder fall). `sim/sim.js` the state and the stepping (`tickHazards`, `pickVariant`, the boulder / crevasse
+  branches of the collision loop). `config.js` the numbers (`HAZARD`, and the `boulder` / `crevasse` boxes in `OBSTACLES`). `scene/Hazards.jsx` boulders, chasms and the ice bridge; the boulder's shadow is drawn with the other
+  footprints (`Obstacles.jsx`), the wind's snow flecks by the particle system (`Sparkles.jsx`), the wind arrow is `WindCue` in `PowerHud.jsx`, the camera lean is in `Loop` (`RunnerGame.jsx`).
+- State on the sim: `drift`, `windOffset`, `lateral` (= their sum, added to her lane position), `windForce`, `wind {next, t, dir}`, `steerDir/steerT`. Names from the brief: `windForce`, and Glacial Rush / Shield are read from
+  `activePowerUps` (`rushTimeRemaining > 0` is "rushActive", `shieldActive`).
+
+## What I decided, and where it differs from the brief
+- **The spiral is only drawn in this game** (the sim is a straight three-lane track by design: `bend.js` bends the picture). So "path curvature" in the physics is the *same* curve (`hazards.js simCurve`), evaluated at the run
+  distance at full strength: Reduce motion softens the drawing and the camera lean, never the physics, so a bot run and a human run of one seed are identical. No curvature (Worlds 02, 04-07): no drift.
+- **Centrifugal drift:** outward by v^2 x curvature (the centripetal acceleration) x 0.22 m per m/s^2, eased in, capped at 0.25 m. On World 03 it is about 0.1-0.25 m; World 01 (a gentle bend) 0.02-0.06 m. I did not add an
+  "inward" case: a bend only ever pushes outward, and a lane-locked runner is not carried inward by anything.
+- **Camera roll:** into the turn, `curvature x v^2 x 0.045`, capped at 0.05 rad (2.9 degrees), smoothed; none with Reduce motion. Measured in the browser at 420x760 on World 03: about 0.06 rad of camera Euler z (the aim adds a little).
+- **Boulders and crevasses are variants of rows the generator already chose**, not new row kinds. A single-lane wall (from the 4th row on) becomes a boulder 30 % of the time; a ridge row becomes a crevasse 70 % of the time where
+  the bend is at least 0.004 /m (radius 250 m or less: in practice only World 03; World 01 is gentler, the other worlds are straight). Easy / Hard scale the shares like the other hazards (x0.6 / x1.3). Because the variant is only a label, **every row,
+  lane and distance is exactly what the generator produced** (test: identical rows with and without hazards on three worlds and three seeds), every fairness rule still holds, and the pinned World 01 layout test passes unchanged.
+  They draw from their own seeded stream (`sim.hz`, seeded from the run's seed), drawn only for eligible rows, so the same seed gives the same hazards.
+- **Falling ice boulder:** its shadow (a dark disc that grows from a speck to 2.9 m) appears when the row is 2.0 s of running away (15-25 m), the boulder falls for 1.2 s (16 m up, accelerating) and lands about 0.8 s before she reaches it
+  (5-9 m ahead, with an ice burst, a thud and a short camera thump). Until it has landed nothing can touch her. After that it is a solid box 1.7 m wide, 2.6 m high (above a jump's 1.7 m apex): a hit ends the run. It is one lane, like the wall it
+  replaces, so she has 2.0 s in all from first warning to reach another lane (a lane change takes 0.14 s, the generator already guarantees the time for the row). The boulder itself is hard to see while it is high (it is off the top of the
+  screen for most of the fall), so the shadow is what warns.
+- **Crevasse:** a 1.8 m gap across the whole trail (collider `y1 = 0.25 m`: feet below that hit it, so any jump clears it). It is **drawn as a dark chasm laid over the trail** (cracking open between 46 and 34 m ahead), not by cutting the
+  trail mesh: the trail and the snow beside it are two big scrolling textured planes, and cutting a hole through both and showing a void would have cost far more than a decal; I did not do it. Jump window, measured in the unit tests by trying every
+  jump point: 0.21 s at the start speed (7.5 m/s), 0.27 s at 9.5, 0.33 s at the top speed; the Auto play bot's jump point sits inside it at every speed. Running into it ends the run (she "hits" the lip: there is no falling animation).
+- **Glacial Rush:** smashes a boulder (like any wall); **lays an ice bridge** over a crevasse that is within 22 m (grows over 0.25 s, stays; it is not smashed) and glides across it with no jump; **ignores the wind** (the force is 0 while it runs and
+  the offset eases out). It does not cancel the bend's drift.
+- **Shield:** a boulder or a crevasse takes the shield like any other obstacle: the existing shatter, camera shake and 0.5 s invulnerability. One shield, one hit (tested: a second boulder after the grace ends the run).
+- **Wind:** a gust starts every 15-25 s of running (start to start, drawn from its own seeded stream, so it does not depend on what she picks up); 1.0 s of warning (an arrow pill on the HUD pointing the way it pushes and snow flecks streaming
+  across the trail) and then 2.0 s of force with a smooth swell. The force pushes her sideways (up to 0.28 m at the peak); a lane press **against** the wind within 0.6 s (also at the edge lane, where it moves nothing) cuts the force to 25 %. Her
+  push is bounded at 0.55 m. It applies in every world (World 06's lane-shoving aurora gusts are separate and unchanged).
+- **Fairness bound:** the largest possible sideways push (drift 0.25 + wind 0.55 = 0.8 m) is less than the 0.93 m she has to a wall in the next lane (a test pins that), so the push can never hit her by itself; at worst a wall in the next lane
+  is a close call.
+
+## Tests (run here)
+- `npm test`: 249 -> 271 (`tests/hazards.test.js`, 22 tests: the data and boxes; the world's curvature; drift direction, size, cap and easing, none on a straight world; lane glides still settle with the push; the camera roll; wind timing (15-25 s,
+  1 s + 2 s), determinism per seed, the push, steering, Rush ignoring it; boulder telegraph and landing; solid after landing, not before; hit / dodge / jump; Shield and Rush; the crevasse jump window at three speeds; the Rush bridge; same rows with and
+  without hazards; same seed same hazards; which rows become what and where; Easy < Normal; the bot finishes six worlds / difficulties deterministically and an Endless run; the whole-run push stays inside the safe band; sound recipes for the new events).
+  Four older tests changed: three lane/duck physics tests now start the run with `hazards: false` (so no bend pushes her while they measure exact lane positions) and the sound-table test learned the new events.
+- Browser: new `ONLY=hazards` section, 14/14 at 420x760 on World 03 (camera lean; drift; the boulder's shadow, landing and fatal hit; a Shield absorbing a boulder; the crevasse drawn, jumped, and bridged by Rush; the wind arrow, push and end).
+  Stills checked. Regression `ONLY=desktop,phone,auto,orbs,power,spiral` is recorded below.
+- **Draw calls** (software GL, `scripts/runner-perf.mjs --world=03`: 28 calls everything, 25 with shards; and an ad-hoc count of one hazard on a busy phone scene, base 26): a boulder +2, a crevasse +3 (the chasm and the existing jump chevrons), a bridge +1, wind +0
+  (it uses the particle system). A boulder + a crevasse + a bridge together reach 34 (the 30 guideline is passed for a moment). I removed two avoidable calls on the way: the new decals and the existing obstacle footprints are now front-faced only (a transparent
+  double-sided mesh is drawn twice). Triangles stay at 246-249k.
+- **Not verified:** how it feels on a real phone (the wind strength, the drift and the camera lean are my numbers; the lean in particular could bother some people, Reduce motion removes it); whether a 0.21 s jump window at the start speed is comfortable for a
+  first-time player (crevasses only appear on World 03, which is not the first world); frame rates on devices; the sound levels of the four new sounds (estimates, `scripts/audio-report.mjs` not run).
+
+# Frost — Phase 7.3: power-up orbs, a richer orb, grouped Settings and the outfit picker
+
+Requested as one change: expand the orb system with four power-ups (Magnet, Shield, Glacial Rush, Aurora Multiplier), their effects and a HUD. The outfit picker, the
+grouped Settings screen and the "new outfit" notice (earlier commits on this branch, PR 30) are described at the end.
+
+## Where it lives (and one deliberate difference from the brief)
+The brief spoke of `useGameStore` and `useFrame`. This game keeps its rules in a pure, fixed-step simulation (`sim/sim.js`, 120 Hz, deterministic, unit-tested) and only *draws* in React,
+so the power-up rules are in the sim and the scene reads them. The state has the names from the brief: `sim.activePowerUps = { magnetTimeRemaining, shieldActive, rushTimeRemaining, multiplierTimeRemaining }`
+and `sim.scoreMultiplier`. Timers count down in sim time (so a pause or a slow frame never stretches them) and effects end cleanly at 0.
+- `src/runner/power.js` data and pure helpers (durations, colours, spawn weights, the HUD list). `sim/sim.js` the rules. `scene/PowerOrbs.jsx` the four orb meshes, `scene/Sparkles.jsx` the one
+  pooled particle system, `scene/PowerAuras.jsx` the effects around Aisha, `PowerHud.jsx` the HUD chips. Sounds in `audio/sounds.js`, vibration in `feel.js`.
+
+## The orbs
+| Orb | Colour | Look | Effect |
+| --- | --- | --- | --- |
+| Standard Ice (existing) | Cyan `#4deeea` | the translucent glowing shell, with the crystalline core now turning the other way and tilted; frost glitter drifting up; a burst when collected | an orb point |
+| Magnet | Gold `#ffb703` | gold banded sphere inside two magnetic arcs | for 8 s, standard orbs within 12 m glide toward Aisha (exponential lerp, stronger when closer). Power-up orbs are not pulled. It also collects jump-arc orbs without a jump |
+| Shield | Sapphire `#0077b6` | a cut gem (flat-shaded facets) in a three-ring lattice | absorbs one hit (until used, no timer): the bubble shatters into ice shards, the camera shakes a little, then 0.5 s of invulnerability |
+| Glacial Rush | Electric cyan `#00f5d4` | a fast-spinning octahedron with eight spires | 4 s: scroll speed x1.4 (eased in and out), obstacles are smashed without ending the run, an icy trail on the ground and speed lines. Holes are glided over |
+| Aurora Multiplier | Violet `#7209b7` | a violet-to-pink sphere with a ring and a soft halo | 10 s: orb points x2 |
+All of them float, bob and turn. Picking up the same type again **refreshes** it to its full time (it does not add up); different types run side by side; the shield is one charge.
+
+## Rules worth knowing
+- **Spawning:** one power-up orb about every 220-320 m (the first between 150 and 230 m), the type drawn by weight (Magnet, Shield, Aurora 3 each, Rush 1), never the same type twice in a row. It
+  sits in the gap between two obstacle rows, in a lane that is open in both rows, so it never asks for anything the rows do not already ask for; where a pattern leaves a single open lane (two walls side
+  by side, a zig-zag) it sits in that narrow corridor, the riskier line. Standard orbs it would overlap are dropped. A 1,500 m level gets 5-6 (measured over eight seeds with the Auto play bot).
+  I chose one shared schedule rather than a separate one per type, because four independent schedules at 200-300 m each would keep a power-up running most of the time.
+- **Its own random stream** (`sim.powerGen`, seeded from the run's seed): obstacles and standard orbs are laid out exactly as before (a test compares two runs, with and without power-ups).
+- **Stars are not touched.** `orbCount` and `orbsSeen` are the standard orbs only (power-up orbs are a separate pool), so the star thresholds mean what they did. The **Aurora x2 applies to orb
+  points** (`sim.orbPoints`), which is what the HUD counter shows; the end-of-run panel still shows orbs collected / seen and adds "N orb points with Aurora x2" when they differ. Distance is not multiplied.
+  Challenges count what they counted (orbs, near misses, obstacles passed); an obstacle that Rush smashed or an invulnerable run let through counts as neither passed nor a near miss.
+- **Invulnerability is per obstacle:** once the shield, Rush or a grace period lets her through an obstacle it can no longer hit her, even if the grace time ends while she is still inside it (a bug the
+  tests found). I added a 0.5 s grace after Rush ends (not in the brief) so nothing is waiting the instant it stops.
+- **Auto play** is unchanged: the bot ignores power-ups and still survives; they only help it. Auto play makes no power-up sounds (like all sounds).
+
+## HUD and effects
+- Chips under the progress bar: an icon in a ring that empties, the seconds left below ("5s"; "1 hit" for the shield; "x2 8s" for Aurora). The last 2 s pulse (not with Reduce motion).
+- Aura at her feet (Magnet ring, plus an inward ripple on the high tier), a translucent ice bubble (lattice edges on the high tier), Rush: ground trail and speed lines (high tier only, not with Reduce motion).
+- Particles: one pooled `Points` (260 particles, alpha-faded so they show on bright snow); the glitter is thinner on the low tier and off on the lowest.
+- **Reduce motion** turns off the camera shake, the blinking of the Magnet ring in its last 1.5 s, the speed lines and the chip pulse.
+- Sound: each pickup has its own synthesized chime, plus a shield crack, a smash and a soft end tick. Vibration: a double tap on pickup, a pattern when the shield breaks.
+
+## Renderer cost (measured with `scripts/runner-perf.mjs`, software GL, so draw calls and triangles are meaningful, frame times are not)
+- Baseline on `master`: 27 draw calls, 334k / 283k triangles (desktop / phone portrait, the script's busy scene). With this change: **28 / 28** and 332k / 286k, sim + camera step 0.28 / 0.20 ms (was 0.19 / 0.16).
+  The one extra call is the shared particle system. Orb meshes and auras draw only while they exist: a power-up orb in view is 2 more calls (core + aura), Magnet 1-2, Shield 1-2, Rush 1-2
+  (the extras are high tier only). **Several effects at once on a busy screen can pass the 30-call guideline for a moment** (for example 28 + a power-up orb in view + Shield + Magnet = 32). The spawn spacing
+  makes the worst case rare (a timed effect lasts 50-110 m and the next orb comes 220+ m later), but it is not impossible and I did not measure it on a phone.
+
+## Tests (run here)
+- `npm test`: 236 -> 249 (new `tests/power.test.js`, 13 tests: the spec numbers; spawn cadence, lanes, clearance and variety over four seeds and 1,800 m; the layout is identical with and without
+  power-ups; durations, refresh and side-by-side; every timer ends; Aurora points vs orb count vs stars; Magnet radius, smoothness and end; Shield absorbs exactly one hit and the grace window; Rush x1.4, smash,
+  holes, the grace after it; clean start; bounded queues; HUD data; Auto play still survives on three worlds). One older orb test now turns power-ups off, because a standing runner picks up a Magnet and pulls the orbs it measures.
+- Browser: new `ONLY=power` section, 15/15 (orb meshes appear; chips and seconds; Magnet pulls from another lane; Aurora points on the HUD; the Shield absorbs a wall; Rush speeds up and smashes a wall; pause holds timers;
+  chips disappear at 0; a new run starts clean; no page errors). Stills checked at 420x760.
+- Regression `ONLY=desktop,phone,auto,level,orbs,sound,feel,settings,outfit,endless` 171/171 on the final code (the remaining sections - worlds, offline, quality, music, challenge, spiral, wolf, shard, hole, mist, gust, palace, entry - were not re-run for this change).
+- **Not verified:** how any of it looks and feels on a real phone in motion; frame rates on devices; the sound levels (`LEVEL` trims for the new sounds are estimates: `scripts/audio-report.mjs` was not run);
+  whether the durations, spawn rate and Rush's smash make the game too easy (they are the numbers from the brief, untested on a human; Rush in Endless adds up to about 20 m of distance per pickup compared with
+  running normally, so Endless bests are slightly easier to set).
+
+## Also on this branch
+- **Outfit picker** (Settings > Outfit): all five outfits with a swatch, "Wearing / Tap to wear" and what a locked one needs; Aisha stays visible and recolours at once. (Before, the button only cycled through unlocked outfits, so on a fresh save it did nothing.)
+- **Settings** is three grouped lists (Audio & feel, Play, Accessibility & controls) with real switches and choice rows; short screens put the groups side by side.
+- **New outfit** notice with a Wear button on the run-end panels when a run unlocks one.
+
 # Frost — Phase 7.2: the spiral mountain trail and one HUD
 
 Second half of "Retire Frost Girl & integrate the spiral mountain adventure" (7.1 removed the prototype and its entry points).

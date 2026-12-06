@@ -124,10 +124,6 @@
 @media (prefers-reduced-motion: reduce) { @keyframes runner-close { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } } }
 
 /* 6.4 settings sheet, first-run hint, left-handed layout, and the in-game reduce-motion switch (same effect as the system media query) */
-.runner-settings { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 8px; justify-items: stretch; }
-.runner-settings .runner-btn { width: min(78vw, 320px); }
-@media (max-height: 520px) and (min-width: 700px) { .runner-settings { grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin: 4px 0 8px; } .runner-settings .runner-btn { width: 100%; font-size: 13px; padding: 6px 10px; } }
-@media (max-height: 520px) and (max-width: 699px) { .runner-settings { grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 8px; } .runner-settings .runner-btn { width: 100%; font-size: 14px; padding: 6px 12px; } }
 .runner-tip {
   position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; max-width: 92vw; text-align: center;
   padding: 8px 16px; border-radius: 18px; font-size: clamp(13px, 3.4vw, 16px); font-weight: 600; color: #fff; pointer-events: none;
@@ -172,3 +168,158 @@
 .runner-key:active { background: rgba(60, 120, 200, 0.75); }
 .runner-key:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 @media (max-height: 520px) { .runner-pad-act { flex-direction: row-reverse; } .runner-key { min-height: 46px; min-width: 70px; padding: 6px 10px; } }
+
+/* outfit picker: the panel sits at the top so the live Aisha stays visible below it; a tap changes her colours at once */
+.runner-outfits { justify-content: flex-start; padding-top: max(46px, calc(env(safe-area-inset-top) + 36px)); gap: 6px; background: linear-gradient(rgba(10, 25, 55, 0.82), rgba(10, 25, 55, 0.6) 55%, rgba(10, 25, 55, 0) 62%); }
+.runner-outfits h2 { font-size: clamp(24px, 6vw, 34px); }
+.runner-outfit-list { list-style: none; margin: 2px 0; padding: 0; width: min(420px, 92vw); display: grid; gap: 5px; }
+.runner-outfit {
+  width: 100%; min-height: 46px; padding: 6px 14px; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 12px; text-align: left;
+  color: #eaf6ff; font: inherit; border: 2px solid rgba(234, 246, 255, 0.55); border-radius: 16px; background: rgba(10, 30, 65, 0.6); cursor: pointer;
+}
+.runner-outfit.current { border-color: #8fe3ff; box-shadow: 0 0 0 2px rgba(143, 227, 255, 0.45); }
+.runner-outfit.locked { cursor: not-allowed; opacity: 0.7; }
+.runner-outfit.locked .runner-swatch { filter: grayscale(0.9) brightness(0.7); }
+.runner-outfit:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.runner-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 6px rgba(0, 10, 30, 0.6); }
+.runner-outfit-name { font-size: 16px; font-weight: 700; }
+.runner-outfit-meta { font-size: 13px; opacity: 0.95; text-align: right; }
+.runner-outfits .runner-btn { min-height: 44px; padding: 8px 28px; font-size: 17px; }
+@media (max-height: 460px) { .runner-outfit-list { grid-template-columns: 1fr 1fr; width: min(720px, 94vw); } .runner-outfits { background: rgba(10, 25, 55, 0.7); } }
+
+/* settings: three grouped lists of whole-row buttons (switch rows and choice rows); the screen scrolls if a very small window cannot fit them */
+.runner-settings-screen { justify-content: flex-start; overflow-y: auto; padding-top: max(14px, env(safe-area-inset-top)); gap: 8px; }
+.runner-settings-screen > h2 { margin-top: auto; }
+.runner-settings-screen > .runner-btn { margin-bottom: auto; flex: none; }
+.runner-sgroups { display: grid; gap: 10px; width: min(92vw, 380px); text-align: left; }
+.runner-sgroup h3 { margin: 0 0 4px 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.8; }
+.runner-settings { list-style: none; margin: 0; padding: 0; border-radius: 16px; overflow: hidden; background: rgba(10, 30, 65, 0.62); border: 1px solid rgba(234, 246, 255, 0.3); }
+.runner-settings li + li { border-top: 1px solid rgba(234, 246, 255, 0.16); }
+.runner-row {
+  width: 100%; min-height: 46px; padding: 8px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border: 0; background: transparent; color: #eaf6ff; font: inherit; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.runner-row:hover { background: rgba(234, 246, 255, 0.07); }
+.runner-row:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+.runner-row-value { display: inline-flex; align-items: center; gap: 8px; opacity: 0.9; font-weight: 500; }
+.runner-row-value b { opacity: 0.6; font-size: 20px; line-height: 1; }
+.runner-switch { position: relative; flex: none; width: 44px; height: 26px; border-radius: 13px; background: rgba(234, 246, 255, 0.28); transition: background 0.15s; }
+.runner-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 10, 30, 0.5); transition: transform 0.15s; }
+.runner-row[aria-checked="true"] .runner-switch { background: #4fc3f7; }
+.runner-row[aria-checked="true"] .runner-switch::after { transform: translateX(18px); }
+@media (prefers-reduced-motion: reduce) { .runner-switch, .runner-switch::after { transition: none; } }
+.runner-swatch-sm { width: 16px; height: 16px; border-width: 1.5px; display: inline-block; }
+@media (max-height: 520px) {
+  .runner-sgroups { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); width: min(940px, 96vw); gap: 8px; align-items: start; }
+  .runner-row { min-height: 38px; padding: 4px 12px; font-size: 14px; }
+  .runner-sgroup h3 { margin-bottom: 2px; }
+  .runner-settings-screen { gap: 4px; }
+}
+
+/* "New outfit" notice on the run-end panels */
+.runner-newoutfit { margin: 2px 0; display: inline-flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-radius: 22px; font-size: 15px; background: rgba(255, 230, 150, 0.2); border: 1px solid rgba(255, 236, 180, 0.7); animation: runner-fade 0.4s ease-out both; }
+.runner-newoutfit .runner-swatch { width: 20px; height: 20px; }
+.runner-wear { min-height: 32px; padding: 4px 14px; border: 0; border-radius: 16px; font: inherit; font-weight: 700; font-size: 14px; color: #0c2a52; background: #fff; cursor: pointer; }
+.runner-wear:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* power-up chips (7.3): an icon in a ring that empties as the time runs out, the seconds under it; under the progress bar, top left */
+.runner-power {
+  position: absolute; left: 14px; top: calc(max(10px, env(safe-area-inset-top)) + 70px); margin: 0; padding: 0; list-style: none; display: flex; gap: 10px; pointer-events: none;
+}
+.runner-pu { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #fff; text-shadow: 0 1px 4px rgba(10, 30, 60, 0.9); }
+.runner-pu-ring {
+  position: relative; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--c);
+  background: conic-gradient(var(--c) calc(var(--p) * 360deg), rgba(255, 255, 255, 0.2) 0);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--c) 55%, transparent);
+}
+.runner-pu-ring::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: rgba(10, 30, 65, 0.82); }
+.runner-pu-ring svg { position: relative; }
+.runner-pu-time { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; white-space: nowrap; }
+.runner-pu.ending .runner-pu-ring { animation: runner-pu-pulse 0.5s ease-in-out infinite alternate; }
+@keyframes runner-pu-pulse { from { transform: scale(1); } to { transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .runner-pu.ending .runner-pu-ring { animation: none; } }
+.runner-root[data-reduce-motion="true"] .runner-pu.ending .runner-pu-ring { animation: none; }
+@media (max-height: 460px) { .runner-power { top: calc(max(8px, env(safe-area-inset-top)) + 62px); } .runner-pu-ring { width: 38px; height: 38px; } }
+
+/* 7.4 wind cue: a pill with an arrow toward the side the gust pushes; below the power-up chips' row, centred */
+.runner-wind {
+  position: absolute; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 76px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px; pointer-events: none;
+  background: rgba(14, 40, 78, 0.62); color: #eaf6ff; font: 700 13px/1 system-ui, sans-serif; letter-spacing: 0.04em;
+  border: 1px solid rgba(190, 230, 255, 0.5); text-shadow: 0 1px 2px rgba(0, 0, 40, 0.5);
+}
+.runner-wind.blow { background: rgba(26, 90, 160, 0.78); border-color: #bfe8ff; }
+.runner-wind-arrow { font-size: 18px; letter-spacing: -0.15em; }
+@media (max-height: 460px) { .runner-wind { top: calc(max(8px, env(safe-area-inset-top)) + 8px); left: auto; right: 12px; transform: none; } }
+
+/* Missions and Locker (7.6) */
+.runner-wallet { font-weight: 800; color: #ffe27a; }
+.runner-mission { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "t t" "b n"; gap: 4px 12px; align-items: center; padding: 8px 12px; color: #eaf6ff; border: 2px solid rgba(234, 246, 255, 0.45); border-radius: 14px; background: rgba(10, 30, 65, 0.6); }
+.runner-mission.done { border-color: #8fe3ff; }
+.runner-mission-title { grid-area: t; font-size: 15px; font-weight: 700; }
+.runner-mission-title small { font-weight: 400; opacity: 0.8; }
+.runner-mission-bar { grid-area: b; height: 8px; border-radius: 4px; background: rgba(234, 246, 255, 0.22); overflow: hidden; }
+.runner-mission-bar i { display: block; height: 100%; background: #8fe3ff; }
+.runner-mission-end { grid-area: n; display: flex; gap: 10px; align-items: center; justify-content: flex-end; font-size: 13px; min-width: 96px; }
+.runner-claim { min-height: 36px; padding: 4px 14px; font: inherit; font-weight: 800; color: #1a2a4a; background: #ffe27a; border: 0; border-radius: 12px; cursor: pointer; }
+.runner-claim:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.runner-tabs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; width: min(460px, 94vw); }
+.runner-tab { min-height: 36px; padding: 4px 12px; font: inherit; font-size: 14px; color: #eaf6ff; background: rgba(10, 30, 65, 0.6); border: 2px solid rgba(234, 246, 255, 0.45); border-radius: 12px; cursor: pointer; }
+.runner-tab.on { border-color: #8fe3ff; box-shadow: 0 0 0 2px rgba(143, 227, 255, 0.45); }
+.runner-tab:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.runner-missiondone { color: #ffe27a; }
+.runner-missions .runner-outfit-list, .runner-locker .runner-outfit-list { max-height: 52vh; overflow-y: auto; }
+
+/* 7.7: previews, loadout strip, claim feedback, run summary */
+.runner-pv { display: inline-block; width: 26px; height: 26px; flex: none; }
+.runner-pv-sm { width: 18px; height: 18px; }
+.runner-pv-outfit { border-radius: 50%; border: 2px solid #fff; background: var(--c); box-shadow: 0 1px 6px rgba(0, 10, 30, 0.6); }
+.runner-pv-shield_style { border-radius: 50%; border: 3px solid var(--c); background: color-mix(in srgb, var(--c) 28%, transparent); box-shadow: 0 0 8px var(--c); }
+.runner-pv-cape_color { background: var(--c); clip-path: polygon(22% 0, 78% 0, 100% 100%, 0 100%); }
+.runner-pv-trail { display: inline-flex; align-items: flex-end; gap: 3px; }
+.runner-pv-trail b { width: 6px; height: 6px; border-radius: 50%; }
+.runner-pv-trail b:nth-child(1) { transform: translateY(-9px); opacity: 1; }
+.runner-pv-trail b:nth-child(2) { transform: translateY(-3px); opacity: 0.7; }
+.runner-pv-trail b:nth-child(3) { transform: translateY(2px); opacity: 0.4; }
+.runner-pv.none { border: 2px dashed rgba(234, 246, 255, 0.7); border-radius: 50%; background: none; clip-path: none; box-shadow: none; }
+.runner-pv-trail.none { border: 0; }
+.runner-pv-trail.none b { border: 1px dashed rgba(234, 246, 255, 0.7); background: none !important; }
+.runner-loadout { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; width: min(460px, 94vw); }
+.runner-loadout-chip { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "p s" "p n"; column-gap: 8px; align-items: center; padding: 4px 8px; min-width: 0; flex: 1 1 84px; color: #eaf6ff; background: rgba(10, 30, 65, 0.55); border: 2px solid rgba(234, 246, 255, 0.35); border-radius: 12px; font-size: 12px; text-align: left; }
+.runner-loadout-chip .runner-pv { grid-area: p; }
+.runner-loadout-chip small { grid-area: s; opacity: 0.75; font-size: 10px; }
+.runner-loadout-chip b { grid-area: n; font-size: 13px; }
+.runner-loadout-chip.peek { border-color: #ffe27a; box-shadow: 0 0 0 2px rgba(255, 226, 122, 0.4); }
+.runner-link { font: inherit; color: #8fe3ff; background: none; border: 0; text-decoration: underline; cursor: pointer; padding: 0 2px; }
+.runner-claimnote { margin: 0; padding: 4px 14px; font-weight: 800; color: #1a2a4a; background: #ffe27a; border-radius: 12px; animation: runner-pop 0.4s ease-out; }
+@keyframes runner-pop { from { transform: scale(0.85); opacity: 0; } to { transform: none; opacity: 1; } }
+[data-reduce-motion="true"] .runner-claimnote { animation: none; }
+.runner-claimall { margin: 2px 0; }
+.runner-mission.claimed { opacity: 0.6; }
+.runner-summary { width: min(380px, 92vw); display: grid; gap: 4px; margin: 0; color: #eaf6ff; text-align: left; font-size: 13px; }
+.runner-sum-row { display: grid; gap: 3px; }
+.runner-sum-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+.runner-sum-head small { font-weight: 400; opacity: 0.85; }
+.runner-sum-bar { position: relative; height: 10px; border-radius: 5px; background: rgba(234, 246, 255, 0.22); overflow: visible; }
+.runner-sum-bar > i { display: block; height: 100%; border-radius: 5px; background: #8fe3ff; }
+.runner-sum-bar > em { position: absolute; top: -3px; width: 2px; height: 16px; background: #fff; opacity: 0.85; }
+.runner-sum-bar > em::after { content: attr(data-l); position: absolute; top: 15px; left: -12px; font-size: 10px; font-style: normal; opacity: 0.9; white-space: nowrap; }
+.runner-sum-bar.goalmet > i { background: #9df0a8; }
+.runner-sum-missions { padding: 6px 10px; border-radius: 12px; background: rgba(255, 226, 122, 0.16); border: 1px solid rgba(255, 226, 122, 0.6); }
+.runner-sum-missions .runner-claim { margin-top: 4px; }
+
+button.runner-loadout-chip { cursor: pointer; font: inherit; }
+.runner-loadout-chip.on { border-color: #8fe3ff; box-shadow: 0 0 0 2px rgba(143, 227, 255, 0.45); }
+.runner-loadout-chip:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+.runner-over .runner-sum-row { gap: 2px; }
+.runner-over .runner-sum-bar { height: 8px; }
+@media (max-height: 460px) {
+  .runner-over > .runner-tag, .runner-over .runner-sum-stars small, .runner-over .runner-sum-bar > em::after { display: none; }
+  .runner-over .runner-summary { width: 100%; font-size: 11px; gap: 2px; }
+  .runner-over .runner-sum-stars { margin: 6px 0 0 !important; }
+  .runner-over .runner-sum-missions { padding: 3px 8px; }
+  .runner-over .runner-orbs-final { display: none; }
+}
+
+.runner-peek { min-height: 1.4em; margin: 0; } /* always there, so the list never jumps when a preview note appears */

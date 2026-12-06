@@ -1,14 +1,16 @@
 // Visuals for the obstacle pool. The meshes are decoration only: collision
 // uses the independent boxes in config.js / sim.js. One InstancedMesh per kind.
+import { obstacleLook } from '../contrast.js'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import {
   BoxGeometry, BufferAttribute, Color, ConeGeometry, CylinderGeometry, InstancedMesh, MeshStandardMaterial,
-  Object3D, SphereGeometry, PlaneGeometry, CanvasTexture, MeshBasicMaterial, SRGBColorSpace, DoubleSide, AdditiveBlending,
+  Object3D, SphereGeometry, PlaneGeometry, CanvasTexture, MeshBasicMaterial, SRGBColorSpace, DoubleSide, FrontSide, AdditiveBlending,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { LANES, OBSTACLES, SHARD } from '../config.js'
 import { POOL, shardFall, holeOpen } from '../sim/sim.js'
+import { boulderProgress } from '../sim/hazards.js'
 
 const _o = new Object3D()
 function part(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
@@ -188,7 +190,7 @@ export function Obstacles({ sim, highContrast = false }) {
       meshes[k] = m
     }
     const flat = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
-    const markMat = (map) => new MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, side: DoubleSide })
+    const markMat = (map, side = DoubleSide) => new MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, side })
     const marks = {
       ridge: new InstancedMesh(flat, markMat(chevronTexture(true, '#ff9d1c')), POOL),
       arch: new InstancedMesh(flat, markMat(chevronTexture(false, '#1f78d1')), POOL),
@@ -198,15 +200,18 @@ export function Obstacles({ sim, highContrast = false }) {
       beam: new InstancedMesh(new BoxGeometry(0.5, 16, 0.5).translate(0, 8, 0), new MeshBasicMaterial({ color: '#9a86ff', transparent: true, opacity: 0.3, blending: AdditiveBlending, depthWrite: false }), POOL),
       shard: new InstancedMesh(flat, new MeshBasicMaterial({ map: ringTexture(), transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, side: DoubleSide }), POOL),
     }
-    const shadow = new InstancedMesh(flat, markMat(softTexture()), POOL)
+    const shadow = new InstancedMesh(flat, markMat(softTexture(), FrontSide), POOL) // (the footprints face up: front side only, so they are drawn once, not twice)
     for (const m of [...Object.values(marks), shadow]) { m.frustumCulled = false; m.count = 0; m.renderOrder = 1; group.add(m) }
     return { group, meshes, marks, shadow, mat }
   }, [])
   // high-contrast setting: a warm amber glow on walls, pines, arches and spires (distinct from snow and ice in luminance and hue)
-  useEffect(() => { mat.emissive.set(highContrast ? '#ffa81f' : '#2f78b8'); mat.emissiveIntensity = highContrast ? 0.85 : 0.5 }, [mat, highContrast])
+  const look = useMemo(() => ({ k: 1, night: -1 }), []) // what is applied now (the footprints' size); the material is only touched when the look changes
+  useEffect(() => { look.night = -1 }, [look, highContrast])
   const tmp = useMemo(() => new Object3D(), [])
   useFrame(({ clock }) => {
     const s = sim.current
+    const night = Math.round((s.lightingT ?? 0) * 40) / 40 // (40 steps over the evening: the high-contrast glow follows the light without touching the material every frame)
+    if (night !== look.night) { look.night = night; const o = obstacleLook(highContrast, night); mat.color.setScalar(o.body); mat.emissive.set(o.emissive); mat.emissiveIntensity = o.glow; look.k = o.footprint }
     const n = { wall: 0, ridge: 0, arch: 0, wolf: 0, shard: 0 }
     let sh = 0
     const span = LANES[2] * 2 + 2.2
@@ -225,13 +230,18 @@ export function Obstacles({ sim, highContrast = false }) {
         tmp.rotation.set(0, p * 5, (1 - p) * 0.4)
       }
       tmp.updateMatrix()
+      if (o.variant === 'boulder') { // 7.4: only its shadow is drawn here (the boulder itself: scene/Hazards.jsx): a speck that grows for HAZARD.boulder.telegraph s as it falls
+        if (o.tele >= 0 || o.landed) { const p = o.landed ? 1 : boulderProgress(o.tele); const k = 0.5 + 2.4 * p * p * (3 - 2 * p); tmp.rotation.set(0, 0, 0); tmp.position.set(o.x, 0.03, z); tmp.scale.set(k * 1.15, 1, k); tmp.updateMatrix(); shadow.setMatrixAt(sh++, tmp.matrix) }
+        continue
+      }
+      if (o.variant) continue // a crevasse is drawn by scene/Hazards.jsx
       if (meshes[o.kind]) meshes[o.kind].setMatrixAt(n[o.kind]++, tmp.matrix) // (a wolf has no instanced mesh: scene/Wolves.jsx draws it)
       if (!landed) continue // no footprint under a falling shard
       tmp.rotation.set(0, 0, 0)
       if (!SHADOW[o.kind]) continue
       const [w, d] = SHADOW[o.kind]
       tmp.position.set(o.x, 0.03, z)
-      tmp.scale.set(w, 1, d)
+      tmp.scale.set(w * look.k, 1, d * look.k)
       tmp.updateMatrix()
       shadow.setMatrixAt(sh++, tmp.matrix)
     }

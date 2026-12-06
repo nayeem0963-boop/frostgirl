@@ -20,6 +20,15 @@ each finished by running a set distance (1500-2000 m) and each with its own look
 
 Finishing a world opens the next and earns 1-3 stars (the share of orbs collected). Each world also has an optional challenge (a badge), and
 once a world is finished it also offers Endless mode. **Auto play** (a watch-only bot) is on the start screen and doubles as the test harness.
+**Power-up orbs** (about one every 220-320 m, rare): Magnet (pulls orbs within 12 m for 8 s), Shield (absorbs one hit), Glacial Rush (4 s, x1.4 speed, smashes obstacles) and Aurora
+Multiplier (orb points x2 for 10 s). They are picked up inside a run and nothing is saved or bought; the stars still count plain orbs. Chips under the progress bar show what is running. See `src/runner/power.js` and Phase 7.3 in docs/FROST.md.
+**Spiral hazards** (Phase 7.4): on the winding trail the bend carries her slightly outward (centrifugal drift) and the camera leans into it; every 15-25 s a **wind gust** pushes her sideways for 2 s (a lane press the other way takes most of it away); some single-lane walls are **falling ice boulders** (a shadow grows for 1.2 s, then it lands) and, on the sharp bends of World 03, some ridges are **crevasses** (a gap across the trail: jump it). Glacial Rush bridges crevasses, smashes boulders and ignores the wind; a Shield absorbs a boulder or a fall once. See `src/runner/sim/hazards.js` and Phase 7.4 in docs/FROST.md.
+
+**Weather and light** (Phase 7.5): a run drifts from Alpine day through dusk to twilight (by distance; Endless swings there and back), the sky, fog and lights ease with it, an aurora shimmers in the sky (stronger in the twilight and while an Aurora Multiplier is on), and a snow squall blows through every 35-60 s. It is all cosmetic and seeded, so it never changes movement, obstacles or power-up timers; Reduce motion makes it calmer. See `src/runner/sim/weather.js` and Phase 7.5 in docs/FROST.md.
+
+**Missions and Locker** (Phase 7.6): ten missions (one-run, total and skill ones) count what the simulation tallies in real runs (never Auto play) and pay stars (✦). Stars buy cosmetics in the Locker: two more outfits, boot trails, shield styles and cape colours. Looks only: no hitbox, speed or balance change. See `src/runner/missions.js`, `cosmetics.js` and Phase 7.6 in docs/FROST.md.
+
+**Stars, summary and moods** (Phase 7.7): the end of a run now shows distance against the level's target, the share of orbs against the 50 / 75 % star goals (and World 01's 90 % challenge), the stars earned and any mission stars ready to claim there and then. Missions have follow-ups; the Locker only offers what it can do (Equip, Buy, "n more ✦", or what a ★-outfit needs) and previews an item before you wear it; Settings and Locker share one outfit. Each world has a mood (tagline, scenery tint, its own snow, drifting glints) that fades in when you pick it. High-contrast obstacles are a bold amber that follows the evening light. See `src/runner/summary.js`, `contrast.js` and Phase 7.7 in docs/FROST.md.
 Outfits for Aisha (colour variants) unlock from stars and badges. Everything is cosmetic or progress: there is no shop, no purchase and no
 online score.
 
@@ -65,7 +74,7 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
 
 | Script | What it does |
 | --- | --- |
-| `node scripts/runner-e2e.mjs <url>` | browser end-to-end checks of a built, served game (`npm run build && npm run preview`, then the preview address). `ONLY=desktop,phone,auto,level,worlds,select,settings,feel,endless,offline,quality,sound,music,challenge,outfit,entry,spiral,wolf,shard,hole,mist,gust,palace,orbs` runs chosen sections. The full run takes about half an hour on a software renderer. |
+| `node scripts/runner-e2e.mjs <url>` | browser end-to-end checks of a built, served game (`npm run build && npm run preview`, then the preview address). `ONLY=desktop,phone,auto,level,worlds,select,settings,feel,endless,offline,quality,sound,music,challenge,outfit,entry,spiral,wolf,shard,hole,mist,gust,palace,orbs,power,hazards,weather,locker,economy` runs chosen sections. The full run takes about half an hour on a software renderer. |
 | `node scripts/runner-perf.mjs <url> --budget [--world=NN]` | draw calls and triangles against the mobile budget (<= 350k triangles, <= 30 draw calls) |
 | `node scripts/net-report.mjs <built-dir> [query]` | bytes over the wire for a first visit, a second visit and an offline reload |
 | `node scripts/difficulty-report.mjs [seeds]` | the Auto play bot over every world and difficulty: density, tightness, finish rate (no browser) |
@@ -74,7 +83,7 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
 ## Standing rules
 
 - Keep **Auto play** in every version. (The standalone "Frost Girl" prototype was retired on request; its spiral mountain trail now lives in Frost's Worlds 01 and 03.)
-- Birds and skins (outfits) are cosmetic only: the same physics for everyone. No monetization, shops, daily challenges or leaderboard backends.
+- Birds and skins (outfits) are cosmetic only: the same physics for everyone. Power-ups are pickups inside a run (the same for everyone, never bought or saved); they never change the star thresholds or the obstacle layout. No monetization, shops, daily challenges or leaderboard backends.
 - Obstacles stay fair: a reaction-time rule bounds every gap (`src/runner/sim/patterns.js`), at every difficulty.
 - Mobile budget: at most about 350k triangles and 30 draw calls per frame; 60 fps is the target and 30 the floor.
 - Do not claim something was tested if it was not. Real-device frame rates, how the sound and outfits feel, and how hard the challenges are have **not** been measured by a human yet.
@@ -84,6 +93,10 @@ Scripts that need a browser use Playwright, which is **not** a project dependenc
 - `src/runner/` the runner: `sim/` is the pure fixed-step simulation (obstacle generator, hazards, bot), `scene/` the three.js scenery,
   `audio/` the synthesized sound, plus settings, progress, challenges, outfits, quality tiers and difficulty.
 - `src/worlds/runnerThemes.js` the data for each world (colours, hazards, pattern weights, finish distance); `src/worlds/config.js` the registry.
+- `src/runner/power.js` the power-up orbs' data and helpers (rules in `sim/sim.js`; drawn by `scene/PowerOrbs.jsx`, `Sparkles.jsx`, `PowerAuras.jsx`; HUD in `PowerHud.jsx`).
+- `src/runner/summary.js` the end-of-run numbers, `contrast.js` the high-contrast look (drawn by `scene/Obstacles.jsx`), `RunSummary.jsx`; `src/runner/missions.js` missions and the locker save (`frost-runner-locker-v1`), `cosmetics.js` the catalogue, `LockerScreens.jsx` the two screens; drawn by `scene/Cape.jsx`, `PowerAuras.jsx` (shield colour), `Sparkles.jsx` (boot trail); the run's tallies are `sim.stats` in `sim/sim.js`.
+- `src/runner/sim/weather.js` the weather rules (day/dusk/twilight cycle, squalls, aurora level; state and stepping in `sim/sim.js`; drawn by `scene/Weather.jsx` (sky/fog/light rig and the one pooled snow system) and `scene/Aurora.jsx`).
+- `src/runner/sim/hazards.js` the spiral hazards' rules (drift, wind, boulders, crevasses; state and stepping in `sim/sim.js`, tuning in `config.js` HAZARD; drawn by `scene/Hazards.jsx`, `Obstacles.jsx` (boulder shadow), `Sparkles.jsx` (wind flecks); HUD arrow in `PowerHud.jsx`).
 - `src/runner/bend.js` the spiral trail's path (pure maths, tested); `src/runner/scene/bendMaterial.js` the vertex shader patch that draws it.
 - `src/expedition/` the earlier expedition prototype. `public/assets/` models (`expedition/*.glb`), world paintings and the orb.
 - `docs/FROST.md` the full design and test record, newest phase first. `docs/PLAN-PHASE-6.md` the upgrade plan and what became of it.

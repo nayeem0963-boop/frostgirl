@@ -9,7 +9,7 @@ import { createBot, botStep } from '../src/runner/sim/bot.js'
 import { scatterTrees, TREE_MIN_X } from '../src/runner/scene/scenery.js'
 
 const run = (sim, seconds) => { for (let t = 0; t < seconds; t += 1 / 60) update(sim, 1 / 60) }
-function started(seed = 1) { const s = createSim(seed); startRun(s); return s }
+function started(seed = 1) { const s = createSim(seed); startRun(s, undefined, { hazards: false }); return s } // lane, jump and duck physics are tested on their own: no bend or wind pushing her (tests/hazards.test.js covers those)
 function put(sim, kind, lane, ahead) {
   const o = sim.obstacles.find((x) => !x.active)
   Object.assign(o, { active: true, kind, x: kind === 'wall' ? LANES[lane] : 0, dist: sim.dist + ahead, id: 999 })
@@ -490,6 +490,7 @@ test('orbs: a collected-orb count and pool reset on restart', () => {
 test('orbs: spawned in gaps only, clear of every obstacle, deterministic, within the pool', () => {
   for (const seed of [1, 2, 3, 4]) {
     const s = started(seed)
+    s.powerups = false // this is about the layout of standard orbs: a standing runner would pick up a Magnet and pull them around (power-ups: tests/power.test.js)
     const rows = new Map(), orbs = new Map()
     for (let i = 0; i < 60 * 120; i++) {
       s.phase = 'running'; update(s, 1 / 60)
