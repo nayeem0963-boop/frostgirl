@@ -269,3 +269,57 @@
 .runner-tab:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .runner-missiondone { color: #ffe27a; }
 .runner-missions .runner-outfit-list, .runner-locker .runner-outfit-list { max-height: 52vh; overflow-y: auto; }
+
+/* 7.7: previews, loadout strip, claim feedback, run summary */
+.runner-pv { display: inline-block; width: 26px; height: 26px; flex: none; }
+.runner-pv-sm { width: 18px; height: 18px; }
+.runner-pv-outfit { border-radius: 50%; border: 2px solid #fff; background: var(--c); box-shadow: 0 1px 6px rgba(0, 10, 30, 0.6); }
+.runner-pv-shield_style { border-radius: 50%; border: 3px solid var(--c); background: color-mix(in srgb, var(--c) 28%, transparent); box-shadow: 0 0 8px var(--c); }
+.runner-pv-cape_color { background: var(--c); clip-path: polygon(22% 0, 78% 0, 100% 100%, 0 100%); }
+.runner-pv-trail { display: inline-flex; align-items: flex-end; gap: 3px; }
+.runner-pv-trail b { width: 6px; height: 6px; border-radius: 50%; }
+.runner-pv-trail b:nth-child(1) { transform: translateY(-9px); opacity: 1; }
+.runner-pv-trail b:nth-child(2) { transform: translateY(-3px); opacity: 0.7; }
+.runner-pv-trail b:nth-child(3) { transform: translateY(2px); opacity: 0.4; }
+.runner-pv.none { border: 2px dashed rgba(234, 246, 255, 0.7); border-radius: 50%; background: none; clip-path: none; box-shadow: none; }
+.runner-pv-trail.none { border: 0; }
+.runner-pv-trail.none b { border: 1px dashed rgba(234, 246, 255, 0.7); background: none !important; }
+.runner-loadout { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; width: min(460px, 94vw); }
+.runner-loadout-chip { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "p s" "p n"; column-gap: 8px; align-items: center; padding: 4px 8px; min-width: 0; flex: 1 1 84px; color: #eaf6ff; background: rgba(10, 30, 65, 0.55); border: 2px solid rgba(234, 246, 255, 0.35); border-radius: 12px; font-size: 12px; text-align: left; }
+.runner-loadout-chip .runner-pv { grid-area: p; }
+.runner-loadout-chip small { grid-area: s; opacity: 0.75; font-size: 10px; }
+.runner-loadout-chip b { grid-area: n; font-size: 13px; }
+.runner-loadout-chip.peek { border-color: #ffe27a; box-shadow: 0 0 0 2px rgba(255, 226, 122, 0.4); }
+.runner-link { font: inherit; color: #8fe3ff; background: none; border: 0; text-decoration: underline; cursor: pointer; padding: 0 2px; }
+.runner-claimnote { margin: 0; padding: 4px 14px; font-weight: 800; color: #1a2a4a; background: #ffe27a; border-radius: 12px; animation: runner-pop 0.4s ease-out; }
+@keyframes runner-pop { from { transform: scale(0.85); opacity: 0; } to { transform: none; opacity: 1; } }
+[data-reduce-motion="true"] .runner-claimnote { animation: none; }
+.runner-claimall { margin: 2px 0; }
+.runner-mission.claimed { opacity: 0.6; }
+.runner-summary { width: min(380px, 92vw); display: grid; gap: 4px; margin: 0; color: #eaf6ff; text-align: left; font-size: 13px; }
+.runner-sum-row { display: grid; gap: 3px; }
+.runner-sum-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+.runner-sum-head small { font-weight: 400; opacity: 0.85; }
+.runner-sum-bar { position: relative; height: 10px; border-radius: 5px; background: rgba(234, 246, 255, 0.22); overflow: visible; }
+.runner-sum-bar > i { display: block; height: 100%; border-radius: 5px; background: #8fe3ff; }
+.runner-sum-bar > em { position: absolute; top: -3px; width: 2px; height: 16px; background: #fff; opacity: 0.85; }
+.runner-sum-bar > em::after { content: attr(data-l); position: absolute; top: 15px; left: -12px; font-size: 10px; font-style: normal; opacity: 0.9; white-space: nowrap; }
+.runner-sum-bar.goalmet > i { background: #9df0a8; }
+.runner-sum-missions { padding: 6px 10px; border-radius: 12px; background: rgba(255, 226, 122, 0.16); border: 1px solid rgba(255, 226, 122, 0.6); }
+.runner-sum-missions .runner-claim { margin-top: 4px; }
+
+button.runner-loadout-chip { cursor: pointer; font: inherit; }
+.runner-loadout-chip.on { border-color: #8fe3ff; box-shadow: 0 0 0 2px rgba(143, 227, 255, 0.45); }
+.runner-loadout-chip:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+.runner-over .runner-sum-row { gap: 2px; }
+.runner-over .runner-sum-bar { height: 8px; }
+@media (max-height: 460px) {
+  .runner-over > .runner-tag, .runner-over .runner-sum-stars small, .runner-over .runner-sum-bar > em::after { display: none; }
+  .runner-over .runner-summary { width: 100%; font-size: 11px; gap: 2px; }
+  .runner-over .runner-sum-stars { margin: 6px 0 0 !important; }
+  .runner-over .runner-sum-missions { padding: 3px 8px; }
+  .runner-over .runner-orbs-final { display: none; }
+}
+
+.runner-peek { min-height: 1.4em; margin: 0; } /* always there, so the list never jumps when a preview note appears */

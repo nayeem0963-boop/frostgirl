@@ -27,7 +27,7 @@ function softDot() {
   return new CanvasTexture(c)
 }
 
-export function Sparkles({ sim, quality, reduceMotion, trailColor = null }) {
+export function Sparkles({ sim, quality, reduceMotion, trailColor = null, motes = null }) {
   const { points, geo, mat, st } = useMemo(() => {
     const geo = new BufferGeometry()
     geo.setAttribute('position', new BufferAttribute(new Float32Array(N * 3).fill(0).map((_, i) => (i % 3 === 1 ? -100 : 0)), 3))
@@ -41,6 +41,8 @@ export function Sparkles({ sim, quality, reduceMotion, trailColor = null }) {
 
   /** Add one particle (ring buffer: the oldest is reused when the pool is full). */
   const trailTint = useMemo(() => new Color(), [])
+  const moteTint = useMemo(() => new Color(), [])
+  useEffect(() => { if (motes) moteTint.set(motes.color) }, [motes, moteTint])
   useEffect(() => { if (trailColor) trailTint.set(trailColor) }, [trailColor, trailTint])
   const emit = (x, y, z, vx, vy, vz, life, color, grav = 0) => {
     const i = st.head; st.head = (st.head + 1) % N
@@ -97,6 +99,10 @@ export function Sparkles({ sim, quality, reduceMotion, trailColor = null }) {
       if (ph && rate && !reduceMotion?.current) {
         const k = ph === 'warn' ? 0.3 * (s.wind.t / HAZARD.wind.warn) : 0.4 + 0.6 * Math.min(1, Math.abs(s.windForce) / HAZARD.wind.force)
         for (let n = 0, want = 60 * k * rate * dt; n < 3 && Math.random() < want / (n + 1); n++) emit(s.x - s.wind.dir * 8 + rand(-1.5, 1.5), rand(0.3, 2.8), rand(-12, 1), s.wind.dir * rand(13, 19), rand(-0.2, 0.3), 0, 0.55, WIND_FLECK)
+      }
+      if (motes && rate && !reduceMotion?.current && Math.random() < dt * motes.rate * rate) { // the world's own glints in the air (runnerThemes `mood.motes`): off with Reduce motion, half as many on the low tier
+        const y = motes.kind === 'rise' ? rand(0.1, 1.5) : rand(0.4, 4)
+        emit(s.x + rand(-9, 9), y, rand(-26, 1), motes.kind === 'drift' ? rand(0.4, 1) : rand(-0.15, 0.15), motes.kind === 'rise' ? rand(0.5, 1.1) : motes.kind === 'drift' ? rand(-0.2, 0.1) : 0, 0, motes.kind === 'twinkle' ? rand(0.5, 1) : rand(2, 3.2), moteTint)
       }
       if (trailColor && rate && !reduceMotion?.current && s.grounded && Math.random() < dt * 22 * rate) emit(s.x + rand(-0.12, 0.12), 0.06 + rand(0, 0.08), rand(0.1, 0.4), rand(-0.25, 0.25), rand(0.15, 0.5), rand(0.5, 1.5), rand(0.45, 0.8), trailTint) // the Locker's boot trail: little motes off her heels
       if (a.rushTimeRemaining > 0) for (let k = 0; k < (rate ? 3 : 2); k++) emit(s.x + rand(-0.3, 0.3), s.y + rand(0.05, 0.6), rand(0.1, 0.5), rand(-0.3, 0.3), rand(0, 0.5), rand(1, 3), rand(0.35, 0.6), Math.random() < 0.5 ? col(POWER_COLORS.rush) : col(POWER_ACCENT.rush)) // the frost trail

@@ -76,6 +76,7 @@ export function createSim(seed = 1, world = themeFor('01')) {
     vision: 1e9, // how far ahead things can be seen through the fog: the Auto play bot only reacts to what it can see
     orbCount: 0, // orbs collected this run
     orbsSeen: 0, // orbs spawned this run
+    orbsMissed: 0, // orbs that went past her untaken (collected + missed = the orbs she has actually reached; the share of those is what a crash summary shows)
     difficulty: DEFAULT_DIFFICULTY,
     endless: false,
     auto: false, // Auto play: watch-only, the bot drives (see sim/bot.js)
@@ -135,7 +136,7 @@ export function startRun(sim, seed = sim.seed + 1, { auto = false, difficulty = 
   sim.wind = freshWind(sim.hz.windRand); sim.windForce = 0; sim.windOffset = 0; sim.drift = 0; sim.lateral = 0; sim.steerDir = 0; sim.steerT = 0
   sim.wx = { rand: mulberry32((seed ^ WEATHER.seedSalt) >>> 0) }
   Object.assign(sim, { lightingT: 0, lightingPhase: 'day', squall: 0, auroraIntensity: 0, weatherType: 'snow' }); sim.weatherTimer = freshWeather(sim.wx.rand).timer
-  sim.orbCount = 0; sim.orbsSeen = 0; sim.stars = 0; sim.doneT = 0; sim.mist = 0; sim.vision = 1e9; sim.nextGust = 0
+  sim.orbCount = 0; sim.orbsSeen = 0; sim.orbsMissed = 0; sim.stars = 0; sim.doneT = 0; sim.mist = 0; sim.vision = 1e9; sim.nextGust = 0
   sim.tally = { passed: {}, close: {}, closeInMist: 0, closeAfterGust: 0, holesJumped: 0, lastGust: -1e9 }
   sim.events.length = 0
   emit(sim, 'start')
@@ -418,7 +419,7 @@ function collectOrbs(sim, move) {
     if (!o.active) continue
     const ahead = o.dist - sim.dist
     if (o.taken) { o.takenT += STEP; if (o.takenT >= ORBS.popTime) o.active = false; continue }
-    if (ahead < -RUN.despawnBehind) { o.active = false; continue }
+    if (ahead < -RUN.despawnBehind) { o.active = false; sim.orbsMissed++; continue }
     if (ob2.x1 <= o.x - ORBS.radius || ob2.x0 >= o.x + ORBS.radius) continue
     if (ob2.y1 <= o.y - ORBS.radius || ob2.y0 >= o.y + ORBS.radius) continue
     const lo = ahead - ORBS.radius

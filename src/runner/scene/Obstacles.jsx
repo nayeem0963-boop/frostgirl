@@ -1,5 +1,6 @@
 // Visuals for the obstacle pool. The meshes are decoration only: collision
 // uses the independent boxes in config.js / sim.js. One InstancedMesh per kind.
+import { obstacleLook } from '../contrast.js'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import {
@@ -204,10 +205,13 @@ export function Obstacles({ sim, highContrast = false }) {
     return { group, meshes, marks, shadow, mat }
   }, [])
   // high-contrast setting: a warm amber glow on walls, pines, arches and spires (distinct from snow and ice in luminance and hue)
-  useEffect(() => { mat.emissive.set(highContrast ? '#ffa81f' : '#2f78b8'); mat.emissiveIntensity = highContrast ? 0.85 : 0.5 }, [mat, highContrast])
+  const look = useMemo(() => ({ k: 1, night: -1 }), []) // what is applied now (the footprints' size); the material is only touched when the look changes
+  useEffect(() => { look.night = -1 }, [look, highContrast])
   const tmp = useMemo(() => new Object3D(), [])
   useFrame(({ clock }) => {
     const s = sim.current
+    const night = Math.round((s.lightingT ?? 0) * 40) / 40 // (40 steps over the evening: the high-contrast glow follows the light without touching the material every frame)
+    if (night !== look.night) { look.night = night; const o = obstacleLook(highContrast, night); mat.color.setScalar(o.body); mat.emissive.set(o.emissive); mat.emissiveIntensity = o.glow; look.k = o.footprint }
     const n = { wall: 0, ridge: 0, arch: 0, wolf: 0, shard: 0 }
     let sh = 0
     const span = LANES[2] * 2 + 2.2
@@ -237,7 +241,7 @@ export function Obstacles({ sim, highContrast = false }) {
       if (!SHADOW[o.kind]) continue
       const [w, d] = SHADOW[o.kind]
       tmp.position.set(o.x, 0.03, z)
-      tmp.scale.set(w, 1, d)
+      tmp.scale.set(w * look.k, 1, d * look.k)
       tmp.updateMatrix()
       shadow.setMatrixAt(sh++, tmp.matrix)
     }

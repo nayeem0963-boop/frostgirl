@@ -1,3 +1,29 @@
+# Frost — Phase 7.7: one star economy, run summary, Locker/Settings sync, world moods, high contrast
+
+Requested: clear stars and unlocks, mission payouts that show at once, a trustworthy "90 % of the orbs" count and a run summary, one outfit in Locker and Settings, a live preview, stronger high-contrast obstacles, and distinct moods for Worlds 01-07, without touching hitboxes, movement, obstacle layout or bot determinism.
+
+## What was already right, and what was wrong
+- Orbs: the sim already counted collected (`orbCount`) and spawned (`orbsSeen`), and World 01's challenge and the star thresholds (50 % / 75 %) already used them. Added `orbsMissed` (orbs that went past untaken) so a **crash** summary can say "of the orbs she reached" instead of dividing by orbs still ahead; `summary.js orbTally/runSummary` reads them. A finished level uses all the level's orbs, so its % is exactly what the challenge measures (a test pins that).
+- Worlds already had distinct sky/fog/light/ground/trail palettes. New in `runnerThemes.js` per world: `mood {tagline, tint, snow multipliers, motes}`. Scene reads it (pines take a tint, snow falls/drifts/sizes per world, ambient glints, tagline on the start screen). Nothing in the sim reads it (a test compares layouts with and without).
+- The weather rig used to snap to a new world's colours (the sky, fog and lights were re-created from the new theme). They are seeded from the first world only and the rig now eases every colour and distance toward the current world's palette (about a second), so choosing another world fades. The ground/trail textures, painted horizon and the pines' geometry still switch at once.
+- Locker bug: items with a progress requirement (e.g. Ember, 6 level stars) showed "Buy ✦0" with 0 stars. `describeCosmetics` now gives each item a `state` (equipped, owned, buy, poor, earn) and a `hint`; the row shows exactly one honest thing: Equip / Buy ✦n / "✦n · k more ✦" / "needs 6★ (you have 2)". A ✦ star never buys a ★ outfit.
+
+## What changed
+- **Economy**: follow-up missions (5 of them) appear when the previous is claimed (progress is tracked from the start, so one may already be done); "Claim all"; "+✦n · you have ✦m" note; the claim button is also on the end-of-run summary; Missions list sorts ready, in progress, claimed. One wallet: Missions header, Locker header and the start-screen Locker button all read the same saved locker.
+- **Summary** (`RunSummary.jsx`): distance / target with metres to go, orbs with ticks at 50 % / 75 % (stars) and the 90 % challenge for World 01, stars earned (or "finish the level to earn"), missions completed this run, claim button. Endless shows orbs only.
+- **Outfit sync**: both screens write the same `settings.outfit`; the Settings picker links to the Locker and the Locker's outfit tab links to Settings; e2e checks both directions.
+- **Preview**: the four tabs are a loadout strip showing what is worn (disc, trail motes, ring, cape panel); tapping or focusing any item, even a locked one, previews it there ("tap again to wear/buy"). Equipped items also draw live: outfit, cape, shield ring, boot trail.
+- **High contrast** (`contrast.js`): obstacles were a pale peach under amber emission. Now a dark body with a strong amber glow (saturated orange against snow and sky), footprint 30 % larger, glow and body lighten as the evening comes (sim `lightingT`), same on the low tier (no extra draw call, one material).
+
+## Not changed (protected)
+Hitboxes, speed, lanes, jump/glide, obstacle layout invariants, power-up timers; bot runs are the same (tests/economy.test.js).
+
+## Checked
+`npm test` 295 pass (tests/economy.test.js: orb tally and summary, crash summary, challenge % equals summary %, follow-up missions, no "Buy ✦0", mood invariance, high-contrast look). e2e `ONLY=economy` 20/20. Screenshots of the Locker, a crash summary, High contrast (low tier, day and twilight) and World 07.
+
+## Not verified
+Real phones (feel, frame rate, motes and tint in twilight on every world), colour-blind testing of the amber, the star/price balance, and the moods' look on all seven worlds beyond the fog colours and the screenshots I looked at.
+
 # Frost — Phase 7.6: missions and the cosmetic Locker
 
 Requested: a missions tracker and a cosmetic locker (outfits, boot trails, shield styles, cape colours) with a star currency, persisted, with mission events tracked in the pure sim and no effect on hitboxes, physics or balance.

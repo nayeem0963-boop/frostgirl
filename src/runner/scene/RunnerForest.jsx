@@ -5,7 +5,7 @@
 import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useMemo } from 'react'
-import { DoubleSide, Group, InstancedMesh, Object3D } from 'three'
+import { Color, DoubleSide, Group, InstancedMesh, Object3D } from 'three'
 import { ASSETS } from '../../expedition/assets.js'
 import { SLOTS_PER_SIDE, VARIANTS, groundY, slotAhead, treeAt } from './scenery.js'
 import { TIER_DATA } from '../quality.js'
@@ -13,7 +13,8 @@ import { TIER_DATA } from '../quality.js'
 // metres ahead of Aisha: LOD0 (~8k tris) up to NEAR, LOD1 (~1.5k) up to MID, LOD2 (~200) beyond. Slower tiers get tighter ranges (quality.js).
 const BEHIND_CAMERA = 9 // the camera sits ~6 m behind Aisha: trees further back are never drawn
 
-export function RunnerForest({ sim, quality, slope }) {
+const BASE_BRIGHT = 1.18 // the baked scan is dark
+export function RunnerForest({ sim, quality, slope, tint }) {
   const [LOD_NEAR, LOD_MID] = (TIER_DATA[quality] ?? TIER_DATA.high).lods
   const { scene } = useGLTF(ASSETS.spruces)
 
@@ -33,7 +34,7 @@ export function RunnerForest({ sim, quality, slope }) {
     material.roughness = 0.95
     material.metalness = 0
     material.envMapIntensity = 0.55
-    material.color.setScalar(1.18) // the baked scan is dark
+    material.color.setScalar(BASE_BRIGHT)
 
     const group = new Group()
     group.name = 'forest'
@@ -49,13 +50,19 @@ export function RunnerForest({ sim, quality, slope }) {
       }
     }
     const slots = Array.from({ length: total }, (_, i) => ({ i, lap: Number.NaN, tree: null, base: treeAt(i, 0).base }))
-    return { group, meshes, slots, counts: {} }
+    return { group, meshes, slots, counts: {}, material, want: new Color(), accent: new Color(), first: true }
   }, [scene])
 
   const tmp = useMemo(() => new Object3D(), [])
 
-  useFrame(() => {
+  useFrame((_, raw) => {
     const { meshes, slots, counts } = forest
+    { // the world's accent on the pines (runnerThemes `mood.tint`): the same brightness, a touch of the world's colour, eased when the world changes
+      const { want, accent, material } = forest
+      accent.set(tint?.color ?? '#ffffff'); const peak = Math.max(accent.r, accent.g, accent.b, 1e-3); accent.multiplyScalar(BASE_BRIGHT / peak)
+      want.setScalar(BASE_BRIGHT).lerp(accent, tint?.amount ?? 0)
+      if (forest.first) { material.color.copy(want); forest.first = false } else material.color.lerp(want, 1 - Math.exp(-Math.min(raw, 0.05) * 3))
+    }
     for (const k in meshes) counts[k] = 0
     const dist = sim.current.dist
     for (const s of slots) {

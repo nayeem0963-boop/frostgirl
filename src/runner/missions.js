@@ -22,6 +22,12 @@ export const MISSIONS = [
   { id: 'smash-3', title: 'Smash 3 obstacles with Glacial Rush in one run', type: 'SKILL', metric: 'rushSmashes', target: 3, reward: 20 },
   { id: 'shield-1', title: 'Let the Shield take a hit', type: 'SKILL', metric: 'shieldBlocks', target: 1, reward: 10 },
   { id: 'close-5', title: '5 near misses in one run', type: 'SKILL', metric: 'nearMisses', target: 5, reward: 20 },
+  // follow-ups: each appears once the one before it is claimed (progress is tracked from the start, so one may already be part-way when it shows up)
+  { id: 'orbs-run-50', title: 'Collect 50 orbs in one run', type: 'SINGLE_RUN', metric: 'orbs', target: 50, reward: 20, after: 'orbs-run-25' },
+  { id: 'dist-run-1500', title: 'Run 1500 m in one run', type: 'SINGLE_RUN', metric: 'distance', target: 1500, reward: 25, after: 'dist-run-800' },
+  { id: 'power-run-5', title: 'Pick up 5 power-ups in one run', type: 'SINGLE_RUN', metric: 'powerUps', target: 5, reward: 25, after: 'power-run-3' },
+  { id: 'smash-6', title: 'Smash 6 obstacles with Glacial Rush in one run', type: 'SKILL', metric: 'rushSmashes', target: 6, reward: 30, after: 'smash-3' },
+  { id: 'close-10', title: '10 near misses in one run', type: 'SKILL', metric: 'nearMisses', target: 10, reward: 30, after: 'close-5' },
 ]
 
 /** What a finished (non-Auto) run counts for each metric. `sim` is the simulation state when the run ended. */
@@ -61,6 +67,8 @@ export function saveLocker(locker, storage = globalThis.localStorage) {
 }
 
 const valueOf = (locker, m) => locker.missions[m.id]?.value ?? 0
+/** A follow-up mission shows once the one before it has been claimed. */
+export const isVisible = (locker, m) => !m.after || locker.missions[m.after]?.claimed === true
 
 /** Add a finished run's numbers (`runMetrics`) to the missions. Returns a NEW locker; also `done`: ids that just reached their target. */
 export function applyRun(locker, metrics) {
@@ -78,7 +86,7 @@ export function applyRun(locker, metrics) {
 }
 
 /** Every mission as the screen shows it (the `Mission` shape). */
-export const describeMissions = (locker) => MISSIONS.map((m) => {
+export const describeMissions = (locker) => MISSIONS.filter((m) => isVisible(locker, m)).map((m) => {
   const v = valueOf(locker, m)
   return { id: m.id, title: m.title, type: m.type, targetValue: m.target, currentValue: v, rewardStars: m.reward, completed: v >= m.target, claimed: locker.missions[m.id]?.claimed === true }
 })
@@ -86,10 +94,19 @@ export const describeMissions = (locker) => MISSIONS.map((m) => {
 /** Claim a finished mission's stars (once). Returns the same locker when there is nothing to claim. */
 export function claimMission(locker, id) {
   const m = MISSIONS.find((q) => q.id === id)
-  if (!m || valueOf(locker, m) < m.target || locker.missions[id]?.claimed) return locker
+  if (!m || !isVisible(locker, m) || valueOf(locker, m) < m.target || locker.missions[id]?.claimed) return locker
   return { ...locker, stars: locker.stars + m.reward, missions: { ...locker.missions, [id]: { value: m.target, claimed: true } } }
 }
-export const claimable = (locker) => MISSIONS.filter((m) => valueOf(locker, m) >= m.target && !locker.missions[m.id]?.claimed).length
+const claimList = (locker) => MISSIONS.filter((m) => isVisible(locker, m) && valueOf(locker, m) >= m.target && !locker.missions[m.id]?.claimed)
+export const claimable = (locker) => claimList(locker).length
+/** The stars waiting to be claimed (✦). */
+export const claimableStars = (locker) => claimList(locker).reduce((n, m) => n + m.reward, 0)
+/** Claim everything that is ready (a follow-up that was already done when it showed up is claimed in the next pass). Returns {locker, stars}. */
+export function claimAll(locker) {
+  let l = locker
+  for (let pass = 0; pass < MISSIONS.length; pass++) { const ids = claimList(l).map((m) => m.id); if (!ids.length) break; for (const id of ids) l = claimMission(l, id) }
+  return { locker: l, stars: l.stars - locker.stars }
+}
 
 /** Buy a cosmetic: needs the stars, is not already owned. Returns a NEW locker, or the same one when it cannot be bought. */
 export function buyCosmetic(locker, id) {

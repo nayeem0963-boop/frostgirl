@@ -27,7 +27,9 @@ import { Sparkles } from './scene/Sparkles.jsx'
 import { PowerAuras } from './scene/PowerAuras.jsx'
 import { Cape } from './scene/Cape.jsx'
 import { LockerScreen, MissionsScreen } from './LockerScreens.jsx'
-import { applyRun, buyCosmetic, claimMission, claimable, describeMissions, equipCosmetic, loadLocker, runMetrics, saveLocker, MISSIONS } from './missions.js'
+import { RunSummary } from './RunSummary.jsx'
+import { runSummary } from './summary.js'
+import { applyRun, buyCosmetic, claimAll, claimMission, claimable, claimableStars, describeMissions, equipCosmetic, loadLocker, runMetrics, saveLocker, MISSIONS } from './missions.js'
 import { describeCosmetics, equippedColor } from './cosmetics.js'
 import { PowerHud, WindCue } from './PowerHud.jsx'
 import { Hazards } from './scene/Hazards.jsx'
@@ -255,32 +257,33 @@ function Scene({ sim, bend, quality, world, endless, outfit, look, onPhase, onSc
   const t = world.runner // this world's theme: src/worlds/runnerThemes.js (World 01 = the original look)
   const rig = useMemo(() => createAtmosphere(), []) // what the weather rig fills in each frame: the sky's uniforms, the painted horizon, the fog
   const lights = { hemi: useRef(), amb: useRef(), sun: useRef() }
+  const [t0] = useState(t) // the first world's colours only seed the sky, fog and lights: after that the weather rig eases them toward each world's palette (so choosing another world fades, never snaps)
   return (
     <>
-      <color attach="background" args={[t.fog.color]} />
-      <fog attach="fog" args={[t.fog.color, t.fog.near, t.fog.far]} />
-      <hemisphereLight ref={lights.hemi} args={[t.light.hemiSky, t.light.hemiGround, t.light.hemiIntensity]} />
-      <ambientLight ref={lights.amb} intensity={t.light.ambientIntensity} color={t.light.ambient} />
-      <directionalLight ref={lights.sun} position={SUN_POSITION} color={t.light.sun} intensity={t.light.sunIntensity} />
+      <color attach="background" args={[t0.fog.color]} />
+      <fog attach="fog" args={[t0.fog.color, t0.fog.near, t0.fog.far]} />
+      <hemisphereLight ref={lights.hemi} args={[t0.light.hemiSky, t0.light.hemiGround, t0.light.hemiIntensity]} />
+      <ambientLight ref={lights.amb} intensity={t0.light.ambientIntensity} color={t0.light.ambient} />
+      <directionalLight ref={lights.sun} position={SUN_POSITION} color={t0.light.sun} intensity={t0.light.sunIntensity} />
       <Loop sim={sim} bend={bend} spiral={t.spiral} onPhase={onPhase} onScore={onScore} onOrbs={onOrbs} onPower={onPower} onWind={onWind} onClose={onClose} onJump={onJump} haptics={haptics} reduceMotion={reduceMotion} meter={meter} adaptive={adaptive} onDowngrade={onDowngrade} audio={audio} debug={debug} />
       <WeatherRig sim={sim} theme={t} rig={rig} lights={lights} reduceMotion={reduceMotion} />
       {t.mist && <MistFog sim={sim} theme={t} rig={rig} />}
       {t.gust && <Gusts sim={sim} gust={t.gust} />}
       <BendPatch bend={bend} />
-      <group userData={{ noBend: true }}><Sky colors={t.sky} rig={rig} /><Aurora sim={sim} reduceMotion={reduceMotion} /></group>
+      <group userData={{ noBend: true }}><Sky colors={t0.sky} rig={rig} /><Aurora sim={sim} reduceMotion={reduceMotion} /></group>
       <Ground sim={sim} theme={t} />
       <Obstacles sim={sim} highContrast={highContrast} />
       {!endless && <FinishGate sim={sim} />}
       <group userData={{ noBend: true }}><Shadow sim={sim} /></group>
       <HitBurst sim={sim} />
-      <group userData={{ noBend: true }}><WeatherSnow sim={sim} count={snowCount(t, quality)} color={t.snow.color} reduceMotion={reduceMotion} /></group>
+      <group userData={{ noBend: true }}><WeatherSnow sim={sim} count={snowCount(t, quality)} color={t.snow.color} reduceMotion={reduceMotion} mood={t.mood?.snow} /></group>
       <Suspense fallback={null}>
-        <RunnerForest sim={sim} quality={quality} slope={slopeFor(t)} />
+        <RunnerForest sim={sim} quality={quality} slope={slopeFor(t)} tint={t.mood?.tint} />
         <group userData={{ noBend: true }}><RunnerAisha sim={sim} debug={debug} outfit={outfit} /></group>
         <Orbs sim={sim} />
         <PowerOrbs sim={sim} />
         <Hazards sim={sim} />
-        <Sparkles sim={sim} quality={quality} reduceMotion={reduceMotion} trailColor={look.trail} />
+        <Sparkles sim={sim} quality={quality} reduceMotion={reduceMotion} trailColor={look.trail} motes={t.mood?.motes} />
         <group userData={{ noBend: true }}><PowerAuras sim={sim} quality={quality} reduceMotion={reduceMotion} shieldColor={look.shield} /><Cape sim={sim} color={look.cape} reduceMotion={reduceMotion} /></group>
         {t.hazards?.wolf && <Wolves sim={sim} />}
         <Ready />
@@ -348,6 +351,9 @@ export default function RunnerGame() {
   const lockerRef = useRef(locker)
   const [lockTab, setLockTab] = useState('OUTFIT')
   const updateLocker = useCallback((next) => { lockerRef.current = next; setLocker(next); saveLocker(next) }, [])
+  const [claimNote, setClaimNote] = useState('') // "+✦20" after a claim (Missions screen)
+  const claimOne = useCallback((id) => { const before = lockerRef.current; const next = claimMission(before, id); if (next !== before) { updateLocker(next); setClaimNote(`+✦${next.stars - before.stars} · you have ✦${next.stars}`) } }, [updateLocker])
+  const claimEverything = useCallback(() => { const r = claimAll(lockerRef.current); if (r.stars > 0) { updateLocker(r.locker); setClaimNote(`+✦${r.stars} · you have ✦${r.locker.stars}`) } }, [updateLocker])
   const outfitProgress = useMemo(() => ({ ...progress, owned: locker.owned }), [progress, locker.owned]) // what the outfit rules read: level progress and the outfits bought
   const look = useMemo(() => ({ trail: equippedColor(locker, 'TRAIL'), shield: equippedColor(locker, 'SHIELD_STYLE') ?? '#7fd6ff', cape: equippedColor(locker, 'CAPE_COLOR') }), [locker])
   useMemo(() => { if (!world.runner.backdrop) preloadMassif() }, [world.runner.backdrop]) // only World 01 draws the 3D massif (3.9 MB): the other worlds use a painted backdrop and never download it
@@ -490,13 +496,13 @@ export default function RunnerGame() {
       const newOutfitsOf = (sm, dn, c) => { const before = progressRef.current; const after = sm.endless ? recordEndless(before, world.id, { distance: sm.dist }) : recordRun(before, world.id, { distance: sm.dist, orbs: sm.orbCount, completed: dn, stars: sm.stars, challenge: c?.done === true }); return newlyUnlocked(before, after, unlockAll) }
       const mr = applyRun(lockerRef.current, runMetrics(s)); updateLocker(mr.locker) // missions count real runs only (Auto play never gets here)
       const chNew = !!ch?.done && !progressRef.current.worlds[world.id]?.challenge
-      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, points: s.orbPoints, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew, newOutfits: newOutfitsOf(s, done, ch), missionsDone: mr.done.map((id) => MISSIONS.find((m) => m.id === id)) })
+      setOutcome({ completed: done, stars: s.stars, distance: Math.floor(s.dist), orbs: s.orbCount, seen: s.orbsSeen, hit: s.hit?.kind, points: s.orbPoints, endless: s.endless, newBest: s.endless && Math.floor(s.dist) > prevEndless, challenge: ch, challengeNew: chNew, newOutfits: newOutfitsOf(s, done, ch), missionsDone: mr.done.map((id) => MISSIONS.find((m) => m.id === id)), summary: runSummary(s, world.runner, world.id) })
       setProgress((prev) => { const next = s.endless ? recordEndless(prev, world.id, { distance: s.dist }) : recordRun(prev, world.id, { distance: s.dist, orbs: s.orbCount, completed: done, stars: s.stars, challenge: ch?.done === true }); saveProgress(next); return next })
       overTimer.current = setTimeout(() => setShowOver(true), done ? DONE_DELAY : OVER_DELAY) // let the impact / the celebration play out first
     } else {
       setShowOver(false)
     }
-  }, [startAuto, world.id, unlockAll, updateLocker])
+  }, [startAuto, world.id, world.runner, unlockAll, updateLocker])
   useEffect(() => () => { clearTimeout(overTimer.current); clearTimeout(autoTimer.current) }, [])
 
   useEffect(() => {
@@ -588,7 +594,7 @@ export default function RunnerGame() {
       {loaded && phase === 'ready' && screen === 'start' && (
         <div className="runner-screen" data-screen="start">
           <h1>Frost</h1>
-          <p className="runner-tag">Run the snowy trail with Aisha</p>
+          <p className="runner-tag" data-testid="world-tagline">{world.runner.mood?.tagline ?? 'Run the snowy trail with Aisha'}</p>
           <p className="runner-level" data-testid="level-info">{world.name} · {finish} m{settings.difficulty !== 'normal' && <> · {settings.difficulty}</>}{saved.stars > 0 && <> · <Stars n={saved.stars} /></>}{saved.best > 0 && saved.stars === 0 && <> · best {saved.best} m</>}</p>
           <button className="runner-btn" onClick={startLevel} autoFocus>Start run</button>
           {endlessOpen(progress, world.id, unlockAll) && <button className="runner-btn runner-btn-alt" onClick={startEndless} data-testid="endless-start">Endless{saved.bestEndless > 0 ? ` · best ${saved.bestEndless} m` : ''}</button>}
@@ -666,14 +672,14 @@ export default function RunnerGame() {
       )}
 
       {loaded && phase === 'ready' && screen === 'missions' && (
-        <MissionsScreen missions={describeMissions(locker)} stars={locker.stars} onClaim={(id) => updateLocker(claimMission(lockerRef.current, id))} onBack={() => setScreen('start')} />
+        <MissionsScreen missions={describeMissions(locker)} stars={locker.stars} ready={{ count: claimable(locker), stars: claimableStars(locker) }} note={claimNote} onClaim={claimOne} onClaimAll={claimEverything} onBack={() => { setClaimNote(''); setScreen('start') }} />
       )}
 
       {loaded && phase === 'ready' && screen === 'locker' && (
         <LockerScreen items={describeCosmetics(locker, outfit.id, progress, unlockAll)} stars={locker.stars} tab={lockTab} setTab={setLockTab}
           onBuy={(c) => updateLocker(buyCosmetic(lockerRef.current, c.id))}
           onEquip={(c) => (c.category === 'OUTFIT' ? change({ outfit: c.assetKey }) : updateLocker(equipCosmetic(lockerRef.current, c.id)))}
-          onBack={() => setScreen('start')} />
+          onOutfitSettings={() => setScreen('settings')} onBack={() => setScreen('start')} />
       )}
 
       {loaded && phase === 'ready' && screen === 'outfits' && (
@@ -694,6 +700,7 @@ export default function RunnerGame() {
               </li>
             ))}
           </ul>
+          <button className="runner-btn runner-btn-alt" onClick={() => setScreen('locker')} data-testid="outfits-to-locker">Locker · buy outfits with ✦</button>
           <button className="runner-btn" onClick={() => setScreen('settings')} autoFocus>Done</button>
         </div>
       )}
@@ -716,11 +723,11 @@ export default function RunnerGame() {
           <h2>{outcome.hit === 'wolf' ? 'The wolf got you' : outcome.hit === 'shard' ? 'Crushed by a crystal' : outcome.hit === 'hole' ? 'You fell through the ice' : outcome.hit === 'ridge' ? 'You tripped on the fallen pine' : 'You hit the ice'}</h2>
           <p className="runner-label">Distance</p>
           <p className="runner-final">{outcome.distance}<small> m</small></p>
-          <p className="runner-tag">{outcome.endless ? 'Endless run' : `of ${finish} m · ${Math.floor((outcome.distance / finish) * 100)}%`}</p>
+          {outcome.endless && <p className="runner-tag">Endless run</p>}
           <p className="runner-orbs-final"><i aria-hidden="true" />{outcome.orbs} {outcome.orbs === 1 ? 'orb' : 'orbs'}{!outcome.endless && saved.bestOrbs > 0 && outcome.orbs >= saved.bestOrbs ? ' · best!' : ''}</p>
           {outcome.points !== outcome.orbs && <p className="runner-tag" data-testid="orb-points">{outcome.points} orb points with Aurora ×2</p>}
           <p className="runner-tag">{outcome.endless ? (outcome.newBest ? 'New best!' : `Best ${saved.bestEndless ?? 0} m`) : (saved.best > 0 && outcome.distance >= saved.best ? 'New best!' : `Best ${saved.best} m`)}</p>
-          {outcome.missionsDone?.map((m) => <p key={m.id} className="runner-tag runner-missiondone" role="status" data-testid="mission-done">◆ Mission complete: {m.title} · claim ✦{m.reward} in Missions</p>)}
+          <RunSummary summary={outcome.summary} missionsDone={outcome.missionsDone} readyStars={claimableStars(locker)} readyCount={claimable(locker)} onClaim={claimEverything} />
           {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}
           <button className="runner-btn" onClick={start} autoFocus>Restart</button>
           <button className="runner-btn runner-btn-alt runner-menu" onClick={toMenu}>Menu</button>
@@ -736,7 +743,7 @@ export default function RunnerGame() {
           {outcome.points !== outcome.orbs && <p className="runner-tag" data-testid="orb-points">{outcome.points} orb points with Aurora ×2</p>}
           <p className="runner-tag">{outcome.distance} m · best {saved.stars}★</p>
           {outcome.challenge && <p className="runner-tag runner-challenge" data-testid="challenge-result" data-done={outcome.challenge.done}>{outcome.challenge.done ? '◆' : '◇'} {outcome.challenge.text} · {outcome.challenge.done ? (outcome.challengeNew ? 'done!' : 'done') : progressLabel(outcome.challenge)}</p>}
-          {outcome.missionsDone?.map((m) => <p key={m.id} className="runner-tag runner-missiondone" role="status" data-testid="mission-done">◆ Mission complete: {m.title} · claim ✦{m.reward} in Missions</p>)}
+          <RunSummary summary={outcome.summary} missionsDone={outcome.missionsDone} readyStars={claimableStars(locker)} readyCount={claimable(locker)} onClaim={claimEverything} />
           {outcome.newOutfits?.length > 0 && <NewOutfit outfits={outcome.newOutfits} wear={(id) => { change({ outfit: id }); setOutcome((o) => ({ ...o, newOutfits: [] })) }} />}
           <button className="runner-btn" onClick={startLevel} autoFocus>Play again</button>
           <button className="runner-btn runner-btn-alt runner-menu" onClick={toMenu}>Menu</button>

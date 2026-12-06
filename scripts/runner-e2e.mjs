@@ -881,7 +881,7 @@ if (want('settings')) {
   check('Left-handed layout is saved and switches the layout', (await stored()).leftHanded === true && (await attr('data-left-handed')) === 'true')
   await page.getByRole('switch', { name: /High-contrast/ }).click()
   const glow = () => S(page, () => { const sc = window.__frostRunner.debug.scene; let c = null; sc.traverse((o) => { if (o.isInstancedMesh && o.material?.emissive && o.material.vertexColors && c === null) c = o.material.emissive.getHexString() }); return c })
-  check('High-contrast obstacles turn the obstacle glow amber', (await stored()).highContrast === true && (await glow()) === 'ffa81f', String(await glow()))
+  check('High-contrast obstacles turn the obstacle glow amber', (await stored()).highContrast === true && (await glow()) === 'ff9a14', String(await glow()))
   await page.keyboard.press('Escape'); await sleep(300)
   check('Esc closes the settings sheet', (await page.locator('[data-screen="start"]').count()) === 1)
   await page.reload(); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(500)
@@ -1472,6 +1472,82 @@ if (want('locker')) {
   check('a real run that ends reports its tallies to the missions', await page.locator('[data-testid=mission-done]').count() === 1 || (await saved()).missions['shield-1']?.value === 1, JSON.stringify(await saved()))
   check('no page errors (locker)', errors.filter((e) => !/GPU stall|ReadPixels/.test(e)).length === 0, errors.slice(0, 3).join(' | '))
   await ctx.close()
+}
+
+if (want('economy')) {
+  const newCtx = async (locker, settings = {}, query = '') => {
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 800 }, deviceScaleFactor: 1 })
+    await ctx.addInitScript(([l, st]) => { if (!localStorage.getItem('frost-runner-locker-v1')) { if (l) localStorage.setItem('frost-runner-locker-v1', JSON.stringify(l)); localStorage.setItem('frost-runner-settings-v1', JSON.stringify({ hintSeen: true, ...st })) } }, [locker, settings])
+    const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+    await page.goto(`${base}/?game=frost&debug&tier=high&world=01${query}`); await page.waitForSelector('.runner-root[data-loaded="true"]', { timeout: 180000 }); await realSleep(800); active = page
+    return { ctx, page, errors }
+  }
+  const fogHex = (page) => S(page, () => window.__frostRunner.debug.scene.fog.color.getHexString())
+  // 1. the Locker with nothing: honest rows
+  { const { ctx, page, errors } = await newCtx({ version: 1, stars: 0, owned: [], missions: {}, equipped: {} })
+    await page.click('[data-testid=locker-btn]'); await sleep(200)
+    const all = []
+    for (const tab of ['OUTFIT', 'TRAIL', 'SHIELD_STYLE', 'CAPE_COLOR']) { await page.click(`[data-testid=tab-${tab}]`); all.push(...(await page.locator('[data-item]').allInnerTexts())) }
+    check('with 0 stars the Locker never offers "Buy ✦0" or a purchase it cannot make', !all.some((t) => /Buy ✦\s*0\b/.test(t)) && !all.some((t) => /Buy/.test(t)), JSON.stringify(all))
+    await page.click('[data-testid=tab-OUTFIT]')
+    check('a locked outfit says what it needs, a dear one says how many more stars', /needs 6★/.test(await page.getByTestId('item-outfit-ember').innerText()) && /40 more ✦/.test(await page.getByTestId('item-outfit-orchid').innerText()))
+    await page.getByTestId('item-outfit-orchid').click({ force: true }); await sleep(150) // (aria-disabled: Playwright would wait for it; a finger can tap it)
+    check('tapping a locked item previews it (nothing is bought or worn)', /Preview: Orchid/.test(await page.getByTestId('peek-note').innerText()) && (await page.evaluate(() => JSON.parse(localStorage.getItem('frost-runner-locker-v1') ?? '{"stars":0,"owned":[]}'))).owned.length === 0 && /Frost/.test(await page.getByTestId('item-outfit-frost').innerText()))
+    check('no page errors (economy 1)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 2. Outfit stays in step between the Locker and Settings, both ways
+  { const { ctx, page, errors } = await newCtx({ version: 1, stars: 100, owned: ['outfit-orchid'], missions: {}, equipped: {} })
+    await page.click('[data-testid=locker-btn]'); await page.getByTestId('item-outfit-orchid').click(); await page.getByTestId('item-outfit-orchid').click(); await sleep(150)
+    await page.click('[data-testid=to-settings]'); await sleep(200)
+    check('wearing an outfit in the Locker shows it in Settings', /Orchid/.test(await page.getByTestId('outfit').innerText()))
+    await page.getByTestId('outfit').click(); await sleep(150)
+    await page.getByTestId('outfit-frost').click(); await sleep(100)
+    await page.getByTestId('outfits-to-locker').click(); await sleep(150)
+    check('wearing one in the picker shows it in the Locker', (await page.getByTestId('item-outfit-frost').getAttribute('data-state')) === 'equipped' && (await page.getByTestId('item-outfit-orchid').getAttribute('data-state')) === 'owned')
+    check('the loadout strip shows what is worn', /Frost/.test(await page.getByTestId('loadout').innerText()))
+    check('no page errors (economy 2)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 3. the end-of-run summary and the claim button
+  { const { ctx, page, errors } = await newCtx({ version: 1, stars: 0, owned: [], missions: { 'shield-1': { value: 1, claimed: false } }, equipped: {} })
+    await page.keyboard.press('Enter'); await sleep(800)
+    await S(page, () => { const s = window.__frostRunner.sim; for (const o of s.obstacles) o.active = false; s.gen.lastPos = 1e9; s.invulnTime = 0; const o = s.obstacles.find((q) => !q.active); Object.assign(o, { active: true, kind: 'wall', lane: 1, side: 0, x: 0, dist: s.dist + 6, id: 8101, passed: false, ghost: false, variant: undefined }) })
+    await sleep(2500)
+    check('the run ends with a summary: distance against the target, orbs against the goals, and the way to the stars',
+      /\/ 1500 m/.test(await page.getByTestId('sum-distance').innerText()) && /%/.test(await page.getByTestId('sum-orbs').innerText()) && /Finish the level/.test(await page.getByTestId('sum-stars').innerText()), await page.getByTestId('run-summary').innerText())
+    check('a mission that is ready can be claimed from the summary, and the balance follows at once', await (async () => {
+      await page.getByTestId('sum-claim').click(); await sleep(200)
+      const l = await S(page, () => JSON.parse(localStorage.getItem('frost-runner-locker-v1')))
+      return l.stars === 10 && (await page.getByTestId('sum-claim').count()) === 0 })())
+    await page.getByRole('button', { name: 'Menu' }).click(); await sleep(300)
+    check('the Locker button shows the new balance', /✦ 10/.test(await page.getByTestId('locker-btn').innerText()))
+    await page.click('[data-testid=missions-btn]'); await sleep(200)
+    check('after a claim its follow-up mission appears', (await page.locator('[data-mission="close-5"]').count()) === 1 && (await page.locator('[data-mission="shield-1"][data-claimed="true"]').count()) === 1)
+    check('no page errors (economy 3)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 4. worlds: a distinct mood, and a fade, not a snap
+  { const { ctx, page, errors } = await newCtx(null, {}, '&unlock=all')
+    const before = await fogHex(page)
+    check('World 01 has its own tagline', /snowy trail/.test(await page.getByTestId('world-tagline').innerText()))
+    await S(page, () => window.__frostRunner.selectWorld('05')); await realSleep(60); await sleep(450)
+    const mid = await fogHex(page)
+    await sleep(3500)
+    const after = await fogHex(page)
+    check('choosing another world fades its fog and sky in (not a snap): the colour passes through between the two', mid !== before && mid !== after && after !== before, JSON.stringify([before, mid, after]))
+    check('World 05 shows its own tagline', /Rose drifts/.test(await page.getByTestId('world-tagline').innerText()))
+    const seen = new Set()
+    for (const id of ['01', '02', '03', '04', '05', '06', '07']) { await S(page, (i) => window.__frostRunner.selectWorld(i), id); await sleep(3500); seen.add(await fogHex(page)) }
+    check('all seven worlds settle on seven different fog colours', seen.size === 7, [...seen].join(' '))
+    await page.screenshot({ path: `${out}/80-world-07.png` })
+    check('no page errors (economy 4)', errors.length === 0, errors.slice(0, 2).join(' | '))
+    await ctx.close() }
+  // 5. high contrast
+  { const probe = (page) => S(page, () => { let m = null; window.__frostRunner.debug.scene.traverse((o) => { if (o.isInstancedMesh && o.material?.isMeshStandardMaterial && o.material.vertexColors && !m) m = o.material }); return { e: m.emissive.getHexString(), i: m.emissiveIntensity, body: m.color.r } })
+    const off = await newCtx(null, { highContrast: false }); await off.page.keyboard.press('Enter'); await sleep(600); const a = await probe(off.page); await off.ctx.close()
+    const on = await newCtx(null, { highContrast: true }, '&tier=low'); await on.page.keyboard.press('Enter'); await sleep(600); const b = await probe(on.page)
+    await S(on.page, () => { window.__frostRunner.sim.dist = 1400 }); await sleep(8000); const c = await probe(on.page)
+    check('high-contrast obstacles: a darker body with a strong amber glow, on the low tier too', b.e === 'ff9a14' && b.i > a.i && b.body < a.body, JSON.stringify([a, b]))
+    check('and the glow strengthens as the light goes (twilight)', c.i > b.i, JSON.stringify([b, c]))
+    await on.ctx.close() }
 }
 
 if (want('music')) {
